@@ -45,7 +45,6 @@ Voraussetzung: Node.js 22.13+ aus einer unterstützten LTS-Linie, npm, für loka
 Builds zusätzlich Android Studio/SDK bzw. macOS mit Xcode für iOS.
 
 ```bash
-cd app
 npm ci
 npm start
 ```
