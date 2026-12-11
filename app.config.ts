@@ -1,10 +1,32 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+// Version nur an einer Stelle pflegen (package.json) – sie landet im APK-Namen
+// und in den Android-Einstellungen.
+import packageJson from './package.json';
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const developmentHttp = process.env.SMEMO_DEV_HTTP === '1';
+  // Die Release-APK (GitHub Actions) soll die App direkt starten. Mit dem
+  // expo-dev-client-Plugin beginnt sie dagegen im Dev-Launcher und erwartet
+  // einen Metro-Server.
+  const releaseApk = process.env.SMEMO_RELEASE_APK === '1';
+  // Fortlaufende Build-Nummer: Android bietet ein Update nur an, wenn sie
+  // mindestens so groß ist wie die installierte.
+  const versionCode = Number.parseInt(process.env.SMEMO_VERSION_CODE ?? '', 10) || 1;
+  const plugins: NonNullable<ExpoConfig['plugins']> = [
+    'expo-router',
+    'expo-secure-store',
+    'expo-asset',
+    'expo-system-ui',
+    ['expo-audio', { microphonePermission: 'Smemo benötigt dein Mikrofon, um Gespräche aufzunehmen.', enableBackgroundRecording: false, enableBackgroundPlayback: false }],
+    ['expo-build-properties', { android: { usesCleartextTraffic: developmentHttp } }],
+  ];
+  if (!releaseApk) {
+    plugins.push('expo-dev-client');
+  }
   return {
     ...config,
-    name: 'Smemo', slug: 'smemo-mobile', scheme: 'smemo', version: '0.1.0',
+    name: 'Smemo', slug: 'smemo-mobile', scheme: 'smemo', version: packageJson.version,
     orientation: 'portrait', userInterfaceStyle: 'automatic',
     ios: {
       supportsTablet: true, bundleIdentifier: 'com.singular2635.smemo',
@@ -16,11 +38,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         ITSAppUsesNonExemptEncryption: false,
       },
     },
-    android: { package: 'com.singular2635.smemo', permissions: ['RECORD_AUDIO'] },
-    plugins: [
-      'expo-router', 'expo-secure-store', 'expo-asset', 'expo-dev-client', 'expo-system-ui',
-      ['expo-audio', { microphonePermission: 'Smemo benötigt dein Mikrofon, um Gespräche aufzunehmen.', enableBackgroundRecording: false, enableBackgroundPlayback: false }],
-      ['expo-build-properties', { android: { usesCleartextTraffic: developmentHttp } }],
-    ],
+    android: {
+      package: 'com.singular2635.smemo',
+      permissions: ['RECORD_AUDIO'],
+      versionCode,
+    },
+    plugins,
   };
 };
+

@@ -67,6 +67,76 @@ Die Web-Vorschau (`npm run web`) dient der UI-Entwicklung. Aufnahme/Import und
 persistente Credentials sind nativ; nutze am Rechner für den regulären Betrieb die
 Smemo-Weboberfläche auf Port 8080. Die API öffnet bewusst keine zusätzlichen CORS-Ursprünge.
 
+## APK herunterladen (ohne Expo-Account)
+
+GitHub Actions baut bei jedem Push auf `main` zwei installierbare APKs und hängt
+sie bei einem Tag `v*` als Release-Assets an (öffentliches Repo = kostenlos).
+Kein Expo-Account, kein Play Store, keine Signaturverwaltung nötig.
+
+| Datei | Bedeutung |
+|---|---|
+| `Smemo-android.apk` | Standard: nur HTTPS (öffentliche Zertifikate bzw. eigene CA) |
+| `Smemo-android-lan.apk` | zusätzlich **HTTP im lokalen Netz** (z. B. `http://192.168.1.20:8080`) |
+
+Download (immer die neueste Version):
+
+```text
+https://github.com/smemo-app/smemo-mobile/releases/latest/download/Smemo-android.apk
+https://github.com/smemo-app/smemo-mobile/releases/latest/download/Smemo-android-lan.apk
+```
+
+Installation auf dem Telefon: Datei öffnen und „Trotzdem installieren" bzw.
+„Installation aus dieser Quelle zulassen" bestätigen (Android fragt einmal je
+Dateimanager/Browser). Danach in der App **Server-Adresse** und **API-Token**
+eintragen – der Token steht auf dem Server in der `.env` (`SMEMO_API_TOKEN`).
+
+Wichtig zu wissen:
+
+* Ohne hinterlegte Secrets wird die APK mit dem **Debug-Schlüssel** signiert. Sie
+  lässt sich normal installieren und aktualisieren; für Google Play oder eine
+  Veröffentlichung ist ein eigener Keystore nötig (siehe unten).
+* Jeder Build hat einen **höheren `versionCode`** (`github.run_number`), damit
+  Android die neue APK als Update annimmt. Einfach die neue Datei installieren –
+  Login und Einstellungen bleiben erhalten, solange mit demselben Schlüssel
+  signiert wird.
+* `expo-dev-client` ist in diesen APKs deaktiviert (`SMEMO_RELEASE_APK=1`), die
+  App startet direkt statt im Dev-Launcher.
+
+### Eigener Signaturschlüssel (optional)
+
+Einmalig einen Keystore erzeugen (z. B. mit `keytool`) und als Repository-Secrets
+hinterlegen; der Workflow verwendet ihn dann automatisch:
+
+| Secret | Inhalt |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 release.keystore` |
+| `ANDROID_KEYSTORE_PASSWORD` | Passwort des Keystores |
+| `ANDROID_KEY_ALIAS` | Alias des Schlüssels |
+| `ANDROID_KEY_PASSWORD` | Passwort des Schlüssels |
+
+```bash
+keytool -genkeypair -v -keystore release.keystore -alias smemo \
+  -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 release.keystore > release.keystore.b64   # Inhalt in das Secret kopieren
+```
+
+Ohne diese Secrets baut der Workflow weiterhin – nur eben debug-signiert.
+
+### Lokal bauen
+
+Voraussetzung: Node.js 22.13+, JDK 17 und Android SDK (`ANDROID_HOME`).
+
+```bash
+npm ci
+SMEMO_RELEASE_APK=1 npx expo prebuild --platform android --clean
+cd android && ./gradlew assembleRelease
+# Ergebnis: android/app/build/outputs/apk/release/app-release.apk
+```
+
+`SMEMO_DEV_HTTP=1` erzeugt die LAN-Variante mit HTTP-Erlaubnis, `SMEMO_VERSION_CODE`
+setzt die Build-Nummer. Ohne `SMEMO_RELEASE_APK` entsteht wieder ein
+Development-Build mit Dev-Launcher.
+
 ## Verbindung zum installierten Backend
 
 Das Fedora-Setup ist zunächst auf `127.0.0.1:8080` beschränkt und tokenpflichtig.

@@ -1,0 +1,138 @@
+name: Android-APK
+
+# Baut installierbare APKs ohne Expo-Account (Gradle direkt auf dem Runner) und
+# haengt sie bei einem Tag v* als Release-Assets an – analog zu smemo-client.
+#
+#   * Push auf main / Pull Request -> Tests, danach Testbuild der APKs
+#   * Tag v* (z. B. v0.1.0)       -> zusaetzlich Release-Assets zum Download
+#
+# Varianten:
+#   standard  Smemo-android.apk      kein unverschluesseltes HTTP (Produktion/HTTPS)
+#   lan       Smemo-android-lan.apk  HTTP im lokalen Netz erlaubt (SMEMO_DEV_HTTP=1)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Abhaengigkeiten
+        run: npm ci --no-audit --no-fund
+      - name: Typprüfung und Lint
+        run: npm run check
+      - name: Tests
+        run: npm test
+
+  apk:
+    name: APK ${{ matrix.variant }}
+    needs: tests
+    # Pull Requests pruefen nur die Tests – ein voller Gradle-Build waere dort
+    # teuer und braucht keinen Download.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: standard
+            asset: Smemo-android.apk
+            dev_http: "0"
+          - variant: lan
+            asset: Smemo-android-lan.apk
+            dev_http: "1"
+    env:
+      # Release-APK: ohne Dev-Launcher, direkt die App.
+      SMEMO_RELEASE_APK: "1"
+      SMEMO_DEV_HTTP: ${{ matrix.dev_http }}
+      # Fortlaufende Build-Nummer, damit Android Updates anbietet.
+      SMEMO_VERSION_CODE: ${{ github.run_number }}
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Gradle-Zwischenspeicher
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/android-build.gradle') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Abhaengigkeiten
+        run: npm ci --no-audit --no-fund
+      - name: Natives Android-Projekt erzeugen
+        run: npx expo prebuild --platform android --no-install --clean
+      - name: APK bauen
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false
+        run: |
+          set -euo pipefail
+          GRADLE_ARGS=(--no-daemon --init-script ../scripts/android-build.gradle assembleRelease)
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "Signiere mit eigenem Keystore (Secrets)."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > ../release.keystore
+            GRADLE_ARGS+=(
+              "-Pandroid.injected.signing.store.file=$PWD/../release.keystore"
+              "-Pandroid.injected.signing.store.password=${ANDROID_KEYSTORE_PASSWORD}"
+              "-Pandroid.injected.signing.key.alias=${ANDROID_KEY_ALIAS}"
+              "-Pandroid.injected.signing.key.password=${ANDROID_KEY_PASSWORD}"
+            )
+          else
+            echo "Kein Keystore hinterlegt – APK wird mit dem Debug-Schluessel signiert."
+          fi
+          ./gradlew "${GRADLE_ARGS[@]}"
+          rm -f ../release.keystore
+      - name: APK ablegen
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/${{ matrix.asset }}"
+          APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "${APKSIGNER:-}" ]; then
+            "$APKSIGNER" verify --print-certs "dist/${{ matrix.asset }}" | head -6
+          fi
+          ls -l dist
+      - name: APK als Artefakt
+        uses: actions/upload-artifact@v4
+        with:
+          name: Smemo-APK-${{ matrix.variant }}
+          path: dist/*.apk
+          if-no-files-found: error
+      - name: Release-Assets anhaengen (nur Tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          # Notes nur einmal erzeugen (beide Matrix-Jobs teilen das Release).
+          generate_release_notes: ${{ matrix.variant == 'standard' }}
+          fail_on_unmatched_files: false
