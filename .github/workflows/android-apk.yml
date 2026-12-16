@@ -97,7 +97,7 @@ jobs:
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false
         run: |
           set -euo pipefail
-          GRADLE_ARGS=(--no-daemon --init-script ../scripts/android-build.gradle assembleRelease)
+          GRADLE_ARGS=(--no-daemon --stacktrace --init-script ../scripts/android-build.gradle assembleRelease)
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
             echo "Signiere mit eigenem Keystore (Secrets)."
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > ../release.keystore
@@ -128,14 +128,28 @@ jobs:
           name: Smemo-APK-${{ matrix.variant }}
           path: dist/*.apk
           if-no-files-found: error
+
+  release:
+    name: Release-Assets
+    # Erst veröffentlichen, wenn beide APK-Jobs erfolgreich waren. Dadurch
+    # entsteht nie ein Release, das nur den automatischen Quellcode enthaelt.
+    needs: apk
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    steps:
+      - name: APKs herunterladen
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: Smemo-APK-*
+          merge-multiple: true
+
       - name: Release-Assets anhaengen (nur Tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.apk
-          # Notes nur einmal erzeugen (beide Matrix-Jobs teilen das Release).
-          generate_release_notes: ${{ matrix.variant == 'standard' }}
-          # Dev-Tags (z. B. v0.1.1-dev.1) werden als Pre-Release veröffentlicht
+          generate_release_notes: true
+          # Dev-Tags (z. B. v0.1.1-dev.2) werden als Pre-Release veröffentlicht
           # und erscheinen nicht als "Latest"; der Tag liegt nur auf dev.
           prerelease: ${{ contains(github.ref_name, '-dev') }}
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
