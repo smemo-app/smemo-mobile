@@ -135,4 +135,7 @@ jobs:
           files: dist/*.apk
           # Notes nur einmal erzeugen (beide Matrix-Jobs teilen das Release).
           generate_release_notes: ${{ matrix.variant == 'standard' }}
+          # Dev-Tags (z. B. v0.1.1-dev.1) werden als Pre-Release veröffentlicht
+          # und erscheinen nicht als "Latest"; der Tag liegt nur auf dev.
+          prerelease: ${{ contains(github.ref_name, '-dev') }}
           fail_on_unmatched_files: false

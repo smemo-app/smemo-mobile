@@ -73,6 +73,21 @@ GitHub Actions baut bei jedem Push auf `main` zwei installierbare APKs und häng
 sie bei einem Tag `v*` als Release-Assets an (öffentliches Repo = kostenlos).
 Kein Expo-Account, kein Play Store, keine Signaturverwaltung nötig.
 
+### Dev-Pre-Release (nur `dev`)
+
+Ein Vorab-Release für den Branch `dev` bekommt einen Tag mit `-dev`:
+
+```bash
+git tag v0.1.1-dev.1
+git push origin v0.1.1-dev.1
+```
+
+Der Workflow hängt die APKs an ein **Pre-Release**; es erscheint nicht als
+„Latest“ und `main` bleibt unverändert. Der Tag existiert nur auf `dev`, solange
+`main` nicht bis dorthin weitergeschoben wird. GitHub-Releases selbst sind
+repo-weit sichtbar – gemeint ist hier die Trennung des Tags/Commits vom Branch
+`main`; herunterladbar sind die APKs über die Release-Seite.
+
 | Datei | Bedeutung |
 |---|---|
 | `Smemo-android.apk` | Standard: nur HTTPS (öffentliche Zertifikate bzw. eigene CA) |
