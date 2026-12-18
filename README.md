@@ -19,7 +19,7 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 - Vorhandene KI-Vorlagen aus dem Backend laden und Auswertungen starten/anzeigen.
 - Fehlgeschlagene Transkriptionen erneut verarbeiten.
 - Native Tab-Navigation für Gespräche und Server-Verbindung; Aufnahme als eigener Dialog.
-- Gesprächssuche, Statusfilter und Suche nach Text oder Sprecher im Transkript.
+- Gesprächssuche, Statusfilter, Ordner (anlegen, umbenennen, löschen, verschieben) und Suche nach Text oder Sprecher im Transkript.
 - Mikrofonpegel aus der tatsächlichen Aufnahme und lokale Audiovorschau mit Wiedergabe und Positionsregler.
 - Lesbare Auswertungen, native Vorlagenauswahl und Teilen über den Systemdialog.
 - Systemabhängiger Hell-/Dunkelmodus, skalierbare Schrift und reduzierte Animationen bei entsprechender Geräteeinstellung.

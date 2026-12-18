@@ -3,12 +3,16 @@ import { FlatList, Pressable, RefreshControl, ScrollView, Text, TextInput, View 
 import { router, useFocusEffect } from 'expo-router';
 import { Button, Chip, FavoriteButton, contentStyle, EmptyState, ErrorNotice, IconButton, Loading, Segmented } from '@/components/ui';
 import { Icon } from '@/components/icon';
+import { FolderPicker } from '@/components/folder-picker';
 import { StatusBadge } from '@/components/status-badge';
 import { useApi, useConnection } from '@/lib/connection';
-import { activeStatuses, errorMessage, statusLabels, type Session } from '@/lib/types';
+import { activeStatuses, errorMessage, statusLabels, type Folder, type Session } from '@/lib/types';
 import { durationLabel, searchable, shortDate } from '@/lib/presentation';
 import { availableTags, clearFilters, hasFilters, matchesMetadata } from '@/lib/list-filters';
 import { radius, size, space, type, usePalette } from '@/theme';
+
+// undefined = alle Ordner, null = „Ohne Ordner“, string = Ordner-ID.
+type FolderFilter = string | null | undefined;
 
 export default function HomeScreen() {
   const c = usePalette();
@@ -20,19 +24,23 @@ export default function HomeScreen() {
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [filters, setFilters] = useState(clearFilters);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [activeFolder, setActiveFolder] = useState<FolderFilter>(undefined);
+  const [folderOpen, setFolderOpen] = useState(false);
   const { query, favorites, tag } = filters;
   const filtered = hasFilters(filters);
   const tags = useMemo(() => availableTags(sessions || []), [sessions]);
-  const reset = () => setFilters(clearFilters);
+  const reset = () => { setFilters(clearFilters); setActiveFolder(undefined); };
 
   useFocusEffect(useCallback(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     if (!configured) { setSessions(null); setError(''); return; }
     if (previousApi.current !== api) { setSessions(null); setFilters(clearFilters); previousApi.current = api; }
+    const folder = activeFolder === undefined ? undefined : activeFolder === null ? 'root' : activeFolder;
     async function load() {
       try {
-        const data = await api.sessions();
+        const data = await api.sessions({ folder });
         if (!active) return;
         setSessions(data.sessions); setError('');
         if (data.sessions.some(s => activeStatuses.has(s.status) || s.status === 'capturing')) timer = setTimeout(load, 4000);
@@ -43,7 +51,27 @@ export default function HomeScreen() {
     return () => { active = false; clearTimeout(timer); };
     // Pull-to-refresh restarts the focused request and its polling timer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, configured, refresh]));
+  }, [api, configured, refresh, activeFolder]));
+  const loadFolders = useCallback(async () => {
+    try { const data = await api.folders(); setFolders(data.folders); }
+    catch { /* Ordner sind optional. */ }
+  }, [api]);
+  useFocusEffect(useCallback(() => {
+    if (!configured) { setFolders([]); return; }
+    let active = true;
+    api.folders().then(data => { if (active) setFolders(data.folders); }).catch(() => { /* optional */ });
+    return () => { active = false; };
+  }, [api, configured]));
+  async function createFolder(name: string) { await api.createFolder({ name }); await loadFolders(); }
+  async function renameFolder(id: string, name: string) { await api.updateFolder(id, { name }); await loadFolders(); }
+  async function deleteFolder(id: string) {
+    await api.deleteFolder(id);
+    if (activeFolder === id) setActiveFolder(undefined);
+    await loadFolders();
+    setRefresh(n => n + 1);
+  }
+  const folderName = useCallback((id?: string | null) => folders.find(folder => folder.id === id)?.name, [folders]);
+  const folderLabel = activeFolder === undefined ? 'Alle Ordner' : activeFolder === null ? 'Ohne Ordner' : folderName(activeFolder) || 'Ordner';
   async function toggleFavorite(session: Session) {
     try {
       await api.updateSession(session.id, { favorite: !session.favorite });
@@ -60,7 +88,8 @@ export default function HomeScreen() {
     ? visible.length + ' von ' + sessions.length + (sessions.length === 1 ? ' Gespräch' : ' Gesprächen')
     : sessions.length + (sessions.length === 1 ? ' Gespräch' : ' Gespräche') + (total ? ' · ' + durationLabel(total) : ''));
 
-  return <FlatList style={{ flex: 1, backgroundColor: c.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+  return <>
+    <FlatList style={{ flex: 1, backgroundColor: c.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
     data={visible} keyExtractor={item => item.id} testID="meeting-list" contentContainerStyle={[contentStyle, { gap: 0, paddingTop: space.md, paddingBottom: space.xxl }]}
     refreshControl={<RefreshControl refreshing={refreshing && configured} onRefresh={() => { setRefreshing(true); setRefresh(n => n + 1); }} tintColor={c.accent} colors={[c.accent]} />}
     ListHeaderComponent={<View style={{ gap: space.sm }}>
@@ -78,9 +107,11 @@ export default function HomeScreen() {
         </View>
         <Segmented value={filters.status} onChange={status => setFilters({ ...filters, status })} testID="meeting-filter" options={[{ value: 'all', label: 'Alle' }, { value: 'ready', label: 'Fertig' }, { value: 'active', label: 'In Arbeit' }]} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.xs }}>
+          <Chip label={folderLabel} icon="folder" selected={activeFolder !== undefined} testID="meeting-folder-filter"
+            onPress={() => setFolderOpen(true)} />
           <Chip label="Favoriten" testID="meeting-fav-only" icon={favorites ? 'starFilled' : 'star'} selected={favorites}
             onPress={() => setFilters({ ...filters, favorites: !favorites })} />
-          {tags.map(item => <Chip key={item.id} label={item.label} color={item.color} selected={tag === item.id}
+          {tags.map(item => <Chip key={item.id} label={item.label} selected={tag === item.id}
             testID={'tag-filter-' + item.id} onPress={() => setFilters({ ...filters, tag: tag === item.id ? '' : item.id })} />)}
         </ScrollView>
         {sessions && <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.xs }}>
@@ -111,10 +142,17 @@ export default function HomeScreen() {
           <Text style={[type.caption, { color: c.muted }]}>{shortDate(item.created_at)} · {durationLabel(item.duration_ms)}</Text>
           <StatusBadge status={item.status} />
         </View>
+        {!!item.folder_id && !!folderName(item.folder_id) && <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs }}>
+          <Icon name="folder" size={size.smallIcon} color={c.muted} /><Text style={[type.caption, { color: c.muted }]}>{folderName(item.folder_id)}</Text>
+        </View>}
         {!!item.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }}>
-          {item.tags.map(tag => <Chip key={tag.id} label={tag.label} color={tag.color} />)}
+          {item.tags.map(tag => <Chip key={tag.id} label={tag.label} />)}
         </View>}
       </Pressable>
       <FavoriteButton favorite={!!item.favorite} label={'Favorit · ' + item.title} testID={'meeting-fav-' + item.id} onPress={() => { void toggleFavorite(item); }} />
-    </View>} />;
+    </View>} />
+    <FolderPicker visible={folderOpen} folders={folders} selected={activeFolder} allowAll title="Ordner"
+      onClose={() => setFolderOpen(false)} onSelect={setActiveFolder} onSelectAll={() => setActiveFolder(undefined)}
+      onCreate={createFolder} onRename={renameFolder} onDelete={deleteFolder} />
+  </>;
 }

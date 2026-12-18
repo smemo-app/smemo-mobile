@@ -33,6 +33,8 @@ const symbols = {
   alert: { ios: 'exclamationmark.circle', android: 'error_outline', web: 'error_outline' },
   trash: { ios: 'trash', android: 'delete_outline', web: 'delete_outline' },
   person: { ios: 'person.fill', android: 'person', web: 'person' },
+  folder: { ios: 'folder', android: 'folder', web: 'folder' },
+  edit: { ios: 'pencil', android: 'edit', web: 'edit' },
   chat: { ios: 'bubble.left.and.bubble.right', android: 'forum', web: 'forum' },
   paperclip: { ios: 'paperclip', android: 'attach_file', web: 'attach_file' },
   send: { ios: 'paperplane.fill', android: 'send', web: 'send' },

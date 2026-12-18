@@ -98,7 +98,7 @@ export default function ChatListScreen() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.xs }}>
             <Chip label="Favoriten" testID="chat-fav-only" icon={favorites ? 'starFilled' : 'star'} selected={favorites}
               onPress={() => setFilters({ ...filters, favorites: !favorites })} />
-            {tags.map(item => <Chip key={item.id} label={item.label} color={item.color} selected={tag === item.id}
+            {tags.map(item => <Chip key={item.id} label={item.label} selected={tag === item.id}
               testID={'chat-tag-filter-' + item.id} onPress={() => setFilters({ ...filters, tag: tag === item.id ? '' : item.id })} />)}
           </ScrollView>
           {chats && <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.xs }}>
@@ -123,7 +123,7 @@ export default function ChatListScreen() {
           <Text numberOfLines={2} style={[type.headline, { color: c.text }]}>{item.title || 'Neuer Chat'}</Text>
           <Text numberOfLines={1} style={[type.subhead, { color: c.muted }]}>{item.preview || 'Noch keine Nachricht'}</Text>
           {!!item.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }}>
-            {item.tags.map(tag => <Chip key={tag.id} label={tag.label} color={tag.color} />)}
+            {item.tags.map(tag => <Chip key={tag.id} label={tag.label} />)}
           </View>}
         </Pressable>
         <FavoriteButton favorite={!!item.favorite} label={'Favorit · ' + (item.title || 'Neuer Chat')} testID={'chat-fav-' + item.id} onPress={() => { void toggleFavorite(item); }} />

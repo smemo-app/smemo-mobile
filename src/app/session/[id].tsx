@@ -1,13 +1,14 @@
 import { type ComponentRef, useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, type ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Button, Chip, FavoriteButton, EmptyState, ErrorNotice, IconButton, Loading, Screen, Segmented } from '@/components/ui';
+import { Button, Chip, FavoriteButton, EmptyState, ErrorNotice, IconButton, Input, Loading, Screen, Segmented } from '@/components/ui';
 import { Icon } from '@/components/icon';
+import { FolderPicker } from '@/components/folder-picker';
 import { SpeakerAssignments } from '@/components/speaker-assignments';
 import { StatusBadge } from '@/components/status-badge';
 import { AnalysisContent } from '@/components/analysis-content';
 import { useApi, useConnection } from '@/lib/connection';
-import { activeStatuses, errorMessage, timestamp, type RecordingPause, type SessionDetail } from '@/lib/types';
+import { activeStatuses, errorMessage, timestamp, type Folder, type RecordingPause, type SessionDetail } from '@/lib/types';
 import { durationLabel, searchable } from '@/lib/presentation';
 import { sourceSegment, sourceTime } from '@/lib/transcript-position';
 import { radius, size, space, type, usePalette } from '@/theme';
@@ -66,7 +67,10 @@ export default function SessionScreen() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [newTag, setNewTag] = useState('');
-  const [newColor, setNewColor] = useState('#5b9dff');
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [folderOpen, setFolderOpen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<'overview' | 'transcript'>(ms === undefined ? 'overview' : 'transcript');
@@ -89,6 +93,12 @@ export default function SessionScreen() {
     // Returning from the native template sheet or refreshing restarts polling.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, id, configured, refresh]));
+  useFocusEffect(useCallback(() => {
+    if (!configured) { setFolders([]); return; }
+    let active = true;
+    api.folders().then(data => { if (active) setFolders(data.folders); }).catch(() => { /* optional */ });
+    return () => { active = false; };
+  }, [api, configured]));
   const segments = useMemo(() => (detail?.segments || []).filter(segment => searchable(segment.text + ' ' + segment.speaker_label).includes(searchable(query))), [detail, query]);
   const source = useMemo(() => sourceSegment(detail?.segments ?? [], ms), [detail, ms]);
   const speakers = Array.from(new Set((detail?.segments || []).map(s => s.speaker_key || s.speaker_label || 'Sprecher')));
@@ -109,8 +119,7 @@ export default function SessionScreen() {
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
-  const TAG_COLORS = ['#5b9dff', '#7ee0b8', '#f2c14e', '#f2777a', '#b18cff', '#4dd4c4'];
-  async function saveSessionTags(tags: { label: string; color: string }[], added = false) {
+  async function saveSessionTags(tags: { label: string }[], added = false) {
     if (!detail || savingTags) return;
     setSavingTags(true);
     try {
@@ -125,13 +134,43 @@ export default function SessionScreen() {
     if (!detail) return;
     const label = newTag.trim();
     if (!label) return;
-    const list = (detail.tags || []).map(t => ({ label: t.label, color: t.color }));
-    if (!list.some(t => t.label.toLowerCase() === label.toLowerCase())) list.push({ label, color: newColor });
+    const list = (detail.tags || []).map(t => ({ label: t.label }));
+    if (!list.some(t => t.label.toLowerCase() === label.toLowerCase())) list.push({ label });
     void saveSessionTags(list, true);
   }
   function removeTag(tagId: string) {
     if (!detail) return;
-    void saveSessionTags((detail.tags || []).filter(t => t.id !== tagId).map(t => ({ label: t.label, color: t.color })));
+    void saveSessionTags((detail.tags || []).filter(t => t.id !== tagId).map(t => ({ label: t.label })));
+  }
+  async function moveTo(folderId: string | null) {
+    if (!detail) return;
+    try {
+      await api.moveSessions([detail.session.id], folderId);
+      setDetail(current => current ? { ...current, session: { ...current.session, folder_id: folderId } } : current);
+    } catch (e) { setError(errorMessage(e)); }
+  }
+  async function createFolder(name: string) {
+    const data = await api.createFolder({ name });
+    setFolders(list => [...list, data.folder].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'de')));
+  }
+  async function renameFolder(folderId: string, name: string) {
+    const data = await api.updateFolder(folderId, { name });
+    setFolders(list => list.map(folder => folder.id === data.folder.id ? data.folder : folder));
+  }
+  async function deleteFolder(folderId: string) {
+    await api.deleteFolder(folderId);
+    setFolders(list => list.filter(folder => folder.id !== folderId));
+    if (detail?.session.folder_id === folderId) setDetail(current => current ? { ...current, session: { ...current.session, folder_id: null } } : current);
+  }
+  async function saveTitle() {
+    if (!detail) return;
+    const title = titleDraft.trim();
+    if (!title || title === detail.session.title) { setEditingTitle(false); return; }
+    try {
+      const data = await api.updateSession(detail.session.id, { title });
+      setDetail(current => current ? { ...current, session: data.session } : current);
+      setEditingTitle(false);
+    } catch (e) { setError(errorMessage(e)); }
   }
   async function toggleFav() {
     if (!detail) return;
@@ -158,32 +197,36 @@ export default function SessionScreen() {
           </Pressable>
           <FavoriteButton favorite={!!detail.session.favorite} onPress={toggleFav} testID="session-fav" />
         </View>
-        <Text selectable style={[type.title, { color: c.text }]}>{detail.session.title}</Text>
+        {editingTitle ? <View style={{ gap: space.sm }}>
+          <Input label="Titel" value={titleDraft} onChangeText={setTitleDraft} autoFocus returnKeyType="done" onSubmitEditing={() => { void saveTitle(); }} editable={!busy} testID="session-title-input" />
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <Button title="Speichern" icon="check" onPress={() => { void saveTitle(); }} disabled={busy || !titleDraft.trim()} />
+            <Button title="Abbrechen" variant="ghost" onPress={() => setEditingTitle(false)} disabled={busy} />
+          </View>
+        </View> : <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+          <Text selectable style={[type.title, { color: c.text, flex: 1 }]}>{detail.session.title}</Text>
+          <IconButton label="Titel umbenennen" icon="edit" testID="session-rename" onPress={() => { setTitleDraft(detail.session.title); setEditingTitle(true); }} />
+        </View>}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
           <Text style={[type.caption, { color: c.muted }]}>{new Date(detail.session.created_at).toLocaleDateString('de-CH', { day: 'numeric', month: 'long', year: 'numeric' })}</Text>
           <Text style={[type.caption, { color: c.muted }]}>{durationLabel(detail.session.duration_ms)}</Text>
           {!!speakers.length && <Text style={[type.caption, { color: c.muted }]}>{speakers.length} {speakers.length === 1 ? 'Stimme' : 'Stimmen'}</Text>}
         </View>
+        <Pressable testID="session-folder" accessibilityRole="button" accessibilityLabel="Ordner wählen" onPress={() => setFolderOpen(true)}
+          style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: space.xxs, paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: c.line }}>
+          <Icon name="folder" size={size.smallIcon} color={c.muted} />
+          <Text style={[type.caption, { color: c.text }]}>{detail.session.folder_id ? (folders.find(folder => folder.id === detail.session.folder_id)?.name || 'Ordner') : 'Ohne Ordner'}</Text>
+        </Pressable>
       </View>
       {editing && <View style={{ backgroundColor: c.surface, borderRadius: radius.lg, padding: space.sm, gap: space.xs }}>
         {!!detail.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-          {detail.tags.map(tag => <Chip key={tag.id} label={tag.label} color={tag.color} removable disabled={savingTags}
+          {detail.tags.map(tag => <Chip key={tag.id} label={tag.label} removable disabled={savingTags}
             accessibilityLabel={'Tag ' + tag.label + ' entfernen'} onPress={() => removeTag(tag.id)} />)}
         </View>}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
           <TextInput value={newTag} editable={!savingTags} onChangeText={setNewTag} onSubmitEditing={addTag} placeholder="Neuer Tag" placeholderTextColor={c.muted} accessibilityLabel="Neuer Tag" testID="tag-input"
             style={[type.body, { color: c.text, minHeight: size.touch, paddingHorizontal: space.sm, flex: 1, backgroundColor: c.bg, borderRadius: radius.md }]} />
           <IconButton icon="plus" label="Tag hinzufügen" testID="tag-add" disabled={savingTags || !newTag.trim()} onPress={addTag} />
-        </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          {TAG_COLORS.map(color => (
-            <Pressable key={color} accessibilityRole="button" accessibilityLabel={'Farbe ' + color} accessibilityState={{ selected: newColor === color }} onPress={() => setNewColor(color)}
-              style={{ minHeight: size.touch, minWidth: 40, flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-              <View style={{ width: 28, height: 28, borderRadius: radius.pill, backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}>
-                {newColor === color && <Icon name="check" size={size.smallIcon} color="#0b1220" />}
-              </View>
-            </Pressable>
-          ))}
         </View>
       </View>}
       {processing && <View style={{ backgroundColor: c.tint, padding: space.lg, gap: space.sm, borderRadius: radius.lg }}>
@@ -239,5 +282,8 @@ export default function SessionScreen() {
         {!segments.length && <EmptyState title={query ? 'Nichts gefunden' : 'Das Transkript folgt.'} message={query ? 'Versuche einen anderen Begriff oder suche nach einem Sprecher.' : 'Nach der Verarbeitung erscheinen hier alle gesprochenen Abschnitte.'} icon={query ? 'search' : 'text'} />}
       </>}
     </>}
+    {detail && <FolderPicker visible={folderOpen} folders={folders} selected={detail.session.folder_id ?? null} title="Gespräch verschieben"
+      onClose={() => setFolderOpen(false)} onSelect={folderId => { void moveTo(folderId); }}
+      onCreate={createFolder} onRename={renameFolder} onDelete={deleteFolder} />}
   </Screen>;
 }

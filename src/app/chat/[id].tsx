@@ -108,7 +108,7 @@ export default function ChatDetailScreen() {
     setPickerOpen(false);
   }
 
-  async function saveChatTags(tags: { label: string; color: string }[], added = false) {
+  async function saveChatTags(tags: { label: string }[], added = false) {
     if (!chat || locked) return;
     setSaving(true);
     try {
@@ -124,8 +124,8 @@ export default function ChatDetailScreen() {
     if (!chat) return;
     const label = newTag.trim();
     if (!label) return;
-    const list = (chat.tags || []).map(t => ({ label: t.label, color: t.color }));
-    if (!list.some(t => t.label.toLowerCase() === label.toLowerCase())) list.push({ label, color: '#5b9dff' });
+    const list = (chat.tags || []).map(t => ({ label: t.label }));
+    if (!list.some(t => t.label.toLowerCase() === label.toLowerCase())) list.push({ label });
     void saveChatTags(list, true);
   }
 
@@ -290,8 +290,8 @@ export default function ChatDetailScreen() {
           </>}
           <Text style={[type.caption, { color: c.muted }]}>Tags</Text>
           {!!chat.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-            {chat.tags.map(tag => <Chip key={tag.id} label={tag.label} color={tag.color} removable disabled={locked}
-              onPress={() => void saveChatTags(chat.tags.filter(t => t.id !== tag.id).map(({ label, color }) => ({ label, color })))} />)}
+            {chat.tags.map(tag => <Chip key={tag.id} label={tag.label} removable disabled={locked}
+              onPress={() => void saveChatTags(chat.tags.filter(t => t.id !== tag.id).map(({ label }) => ({ label })))} />)}
           </View>}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
             <TextInput value={newTag} onChangeText={setNewTag} editable={!locked} onSubmitEditing={addChatTag}

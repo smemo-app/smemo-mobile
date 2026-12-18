@@ -35,7 +35,18 @@ before(async () => {
     } else if (request.url === '/api/rag/sources') {
       response.end(JSON.stringify({ retrieval: false, mode: 'auto', sources: [{ id: 'meeting-1', title: 'Test', created_at: '', indexed: false }] }));
     } else if (request.url === '/api/tags') {
-      response.end(JSON.stringify({ tags: [{ id: 't1', label: 'Wichtig', color: '#ff0000' }] }));
+      response.end(JSON.stringify({ tags: [{ id: 't1', label: 'Wichtig' }] }));
+    } else if (request.url === '/api/folders' && request.method === 'GET') {
+      response.end(JSON.stringify({ folders: [{ id: 'f1', name: 'Arbeit', parent_id: null }] }));
+    } else if (request.url === '/api/folders' && request.method === 'POST') {
+      response.writeHead(201).end(JSON.stringify({ folder: { id: 'f2', name: JSON.parse(body).name, parent_id: null } }));
+    } else if (request.url === '/api/folders/f1' && request.method === 'PATCH') {
+      response.end(JSON.stringify({ folder: { id: 'f1', name: JSON.parse(body).name, parent_id: null } }));
+    } else if (request.url === '/api/folders/f1' && request.method === 'DELETE') {
+      response.writeHead(204).end();
+    } else if (request.url === '/api/sessions/move' && request.method === 'POST') {
+      const payload = JSON.parse(body);
+      response.end(JSON.stringify({ moved: payload.ids.length, folder_id: payload.folder_id ?? null }));
     } else if (request.url === '/api/uploads' && request.method === 'POST') {
       response.writeHead(201).end(JSON.stringify({ upload_id: 'u1', session_id: 'meeting-1' }));
     } else if (request.url === '/api/uploads/u1' && request.method === 'GET') {
@@ -43,6 +54,8 @@ before(async () => {
     } else if (request.url === '/api/uploads/u1/finish' && request.method === 'POST') {
       response.end(JSON.stringify({ session: { id: 'meeting-1' }, segments: [], analyses: [] }));
     } else if (request.url === '/api/sessions/s1/tags' && request.method === 'PUT') {
+      response.end(JSON.stringify({ tags: JSON.parse(body).tags }));
+    } else if (request.url === '/api/chats/chat-1/tags' && request.method === 'PUT') {
       response.end(JSON.stringify({ tags: JSON.parse(body).tags }));
     } else if (request.url.startsWith('/api/sessions?') && request.method === 'GET') {
       response.end(JSON.stringify({ sessions: [] }));
@@ -234,16 +247,23 @@ test('rag sources and chat context use the expected contract', async () => {
   assert.deepEqual(JSON.parse(calls.at(-1).body), { context_session_ids: ['meeting-1'] });
 });
 
-test('tags and favorites use the expected contract', async () => {
+test('colorless tags and favorites use the expected contract', async () => {
   const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
   const tags = await api.tags();
   assert.equal(tags.tags[0].id, 't1');
+  assert.equal(tags.tags[0].label, 'Wichtig');
+  assert.equal('color' in tags.tags[0], false);
   assert.equal(calls.at(-1).path, '/api/tags');
 
-  await api.setSessionTags('s1', [{ label: 'Wichtig', color: '#ff0000' }]);
+  await api.setSessionTags('s1', [{ label: 'Wichtig' }]);
   assert.equal(calls.at(-1).method, 'PUT');
   assert.equal(calls.at(-1).path, '/api/sessions/s1/tags');
-  assert.deepEqual(JSON.parse(calls.at(-1).body), { tags: [{ label: 'Wichtig', color: '#ff0000' }] });
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { tags: [{ label: 'Wichtig' }] });
+
+  await api.setChatTags('chat-1', [{ label: 'Wichtig' }]);
+  assert.equal(calls.at(-1).method, 'PUT');
+  assert.equal(calls.at(-1).path, '/api/chats/chat-1/tags');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { tags: [{ label: 'Wichtig' }] });
 
   await api.sessions({ tag: 't1', favorite: true });
   assert.equal(calls.at(-1).path, '/api/sessions?tag=t1&favorite=1');
@@ -252,6 +272,36 @@ test('tags and favorites use the expected contract', async () => {
   assert.equal(calls.at(-1).method, 'PATCH');
   assert.equal(calls.at(-1).path, '/api/sessions/s1');
   assert.deepEqual(JSON.parse(calls.at(-1).body), { favorite: true });
+});
+
+test('folders and moving sessions use the expected contract', async () => {
+  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
+  const folders = await api.folders();
+  assert.equal(folders.folders[0].name, 'Arbeit');
+  assert.equal(calls.at(-1).path, '/api/folders');
+
+  await api.sessions({ folder: 'root' });
+  assert.equal(calls.at(-1).path, '/api/sessions?folder=root');
+
+  const created = await api.createFolder({ name: 'Privat' });
+  assert.equal(created.folder.name, 'Privat');
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).path, '/api/folders');
+
+  const renamed = await api.updateFolder('f1', { name: 'Neu' });
+  assert.equal(renamed.folder.name, 'Neu');
+  assert.equal(calls.at(-1).method, 'PATCH');
+  assert.equal(calls.at(-1).path, '/api/folders/f1');
+
+  await api.deleteFolder('f1');
+  assert.equal(calls.at(-1).method, 'DELETE');
+  assert.equal(calls.at(-1).path, '/api/folders/f1');
+
+  const moved = await api.moveSessions(['s1', 's2'], 'f1');
+  assert.equal(moved.moved, 2);
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).path, '/api/sessions/move');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { ids: ['s1', 's2'], folder_id: 'f1' });
 });
 
 test('resumable upload uses the expected contract', async () => {

@@ -19,7 +19,10 @@ Mit ImageMagick 7 lassen sich die mitgelieferten PNGs bei Bedarf über
 
 - Kompakter Aufnahmebereich und Gesprächslisten mit mehr Platz für Titel.
 - Getrennt bedienbare Favoriten, verständliche Statusanzeigen und neutrale Tags
-  mit Farbpunkt, Häkchen und mindestens 48 dp großen Touchflächen.
+  ohne Farbe mit Häkchen und mindestens 48 dp großen Touchflächen.
+- Ordner für Gespräche: Filter (Alle, Ohne Ordner oder je Ordner), Ordner
+  anlegen, umbenennen und löschen sowie Gespräche verschieben. Ordner liegen auf
+  dem Server; der Ordner eines Gesprächs erscheint in der Liste.
 - Suche, Status, Favoriten und Tags wirken zusammen. Trefferzahl, Leerzustand
   und Zurücksetzen berücksichtigen alle aktiven Filter.
 - Chatoptionen und Tagbearbeitung lassen sich aufklappen, damit Verlauf und

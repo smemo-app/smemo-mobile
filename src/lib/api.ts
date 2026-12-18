@@ -8,6 +8,7 @@ import type {
   ChatSkill,
   ChatStreamEvent,
   Connection,
+  Folder,
   LoginCredentials,
   Prompt,
   RagSource,
@@ -140,19 +141,35 @@ export function createApi(connection: Connection) {
     logout: () => request('/auth/logout', { method: 'POST' }),
     // A public health check cannot verify an account session.
     verify: () => request<{ sessions: Session[] }>('/sessions'),
-    sessions: (params?: { tag?: string; favorite?: boolean }) => {
+    sessions: (params?: { tag?: string; favorite?: boolean; folder?: string }) => {
       const query = new URLSearchParams();
       if (params?.tag) query.set('tag', params.tag);
       if (params?.favorite) query.set('favorite', '1');
+      if (params?.folder) query.set('folder', params.folder);
       const suffix = query.toString() ? '?' + query.toString() : '';
       return request<{ sessions: Session[] }>('/sessions' + suffix);
     },
+    // --- Ordner -----------------------------------------------------------
+    folders: () => request<{ folders: Folder[] }>('/folders'),
+    createFolder: (payload: { name: string; parent_id?: string | null }) =>
+      request<{ folder: Folder }>('/folders', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
+    updateFolder: (id: string, payload: { name?: string; move?: boolean; parent_id?: string | null }) =>
+      request<{ folder: Folder }>(`/folders/${encodeURIComponent(id)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
+    deleteFolder: (id: string) => request(`/folders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    moveSessions: (ids: string[], folderId: string | null) =>
+      request<{ moved: number; folder_id: string | null }>('/sessions/move', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, folder_id: folderId }),
+      }),
     tags: () => request<{ tags: Tag[] }>('/tags'),
-    setSessionTags: (id: string, tags: { label: string; color: string }[]) =>
+    setSessionTags: (id: string, tags: { label: string }[]) =>
       request<{ tags: Tag[] }>(`/sessions/${encodeURIComponent(id)}/tags`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags }),
       }),
-    setChatTags: (id: string, tags: { label: string; color: string }[]) =>
+    setChatTags: (id: string, tags: { label: string }[]) =>
       request<{ tags: Tag[] }>(`/chats/${encodeURIComponent(id)}/tags`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags }),
       }),

@@ -1,6 +1,8 @@
 export type Connection = { url: string; username?: string; sessionToken?: string; csrfToken?: string };
 export type LoginCredentials = { username: string; password: string; totp?: string };
 
+export type Folder = { id: string; name: string; parent_id?: string | null };
+
 export type Session = {
   id: string;
   title: string;
@@ -11,6 +13,7 @@ export type Session = {
   stage_message: string;
   error: string;
   favorite?: boolean;
+  folder_id?: string | null;
   tags?: Tag[];
 };
 
@@ -119,7 +122,7 @@ export type ChatModels = {
   capability_labels: Record<string, string>;
 };
 export type ChatSkill = { key: string; title: string; description: string; source: string };
-export type Tag = { id: string; label: string; color: string };
+export type Tag = { id: string; label: string };
 export type ChatSource = {
   session_id: string;
   title: string;
@@ -127,7 +130,7 @@ export type ChatSource = {
   speaker: string;
   text: string;
 };
-export type RagSource = { id: string; title: string; created_at: string; indexed: boolean };
+export type RagSource = { id: string; title: string; created_at: string; indexed: boolean; folder_id?: string | null };
 export type ChatStreamEvent =
   | { type: 'user'; message: ChatMessage }
   | { type: 'thinking'; delta: string }
