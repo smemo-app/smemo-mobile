@@ -1,7 +1,7 @@
 import { useState, type ReactNode, type ComponentProps } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View, type StyleProp, type ViewStyle, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
+import Animated, { cubicBezier, Easing, FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { Icon, type IconName } from './icon';
 import { motion, radius, size, space, type, usePalette } from '@/theme';
 
@@ -64,23 +64,23 @@ export function FavoriteButton({ favorite, onPress, label, testID, disabled }: {
   </Pressable>;
 }
 
-// Keep server-defined tag colors away from text so every label uses system contrast.
-export function Chip({ label, color, selected, icon, onPress, testID, disabled, removable, accessibilityLabel }: {
-  label: string; color?: string; selected?: boolean; icon?: IconName; onPress?: () => void;
+export function Chip({ label, selected, icon, onPress, testID, disabled, removable, accessibilityLabel }: {
+  label: string; selected?: boolean; icon?: IconName; onPress?: () => void;
   testID?: string; disabled?: boolean; removable?: boolean; accessibilityLabel?: string;
 }) {
   const c = usePalette();
+  const reduced = useReducedMotion();
   const foreground = selected ? c.accent : c.text;
   const content = <View style={{ flexDirection: 'row', gap: space.xs, alignItems: 'center', borderRadius: radius.pill,
     paddingHorizontal: onPress ? space.sm : space.xs, paddingVertical: onPress ? space.xs : space.xxs,
     maxWidth: '100%', backgroundColor: selected ? c.tint : onPress ? c.surface : c.inset,
     borderWidth: onPress ? 1 : 0, borderColor: selected ? c.accent : c.line }}>
     {icon && <Icon name={icon} color={foreground} size={size.smallIcon} />}
-    {!!color && <View style={{ width: size.colorDot, height: size.colorDot, borderRadius: radius.pill,
-      backgroundColor: color, borderWidth: 1, borderColor: c.line }} />}
     <Text style={[type.caption, { color: foreground, flexShrink: 1 }]}>{label}</Text>
     {removable ? <Icon name="close" color={foreground} size={size.smallIcon} />
-      : selected && <Icon name="check" color={foreground} size={size.smallIcon} />}
+      : selected && <Animated.View entering={reduced ? undefined : FadeIn.duration(motion.feedback).easing(Easing.bezier(0.23, 1, 0.32, 1))}>
+        <Icon name="check" color={foreground} size={size.smallIcon} />
+      </Animated.View>}
   </View>;
   if (!onPress) return content;
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (removable ? 'Tag ' + label + ' entfernen' : label)}
@@ -125,12 +125,14 @@ export function Loading({ label = 'Wird geladen …' }: { label?: string }) {
 // Universal Picker has menu/wheel appearances but no segmented variant.
 export function Segmented<T extends string>({ value, onChange, options, testID }: { value: T; onChange: (value: T) => void; options: { value: T; label: string }[]; testID?: string }) {
   const c = usePalette();
-  return <View style={{ flexDirection: 'row', padding: space.xxs, borderRadius: radius.lg, backgroundColor: c.inset }}>
+  return <View style={{ flexDirection: 'row', paddingHorizontal: space.xxs, borderRadius: radius.lg, borderCurve: 'continuous', backgroundColor: c.inset }}>
     {options.map(option => <Pressable key={option.value} accessibilityRole="button" accessibilityLabel={option.label} accessibilityState={{ selected: option.value === value }}
       testID={testID ? testID + '-' + option.value : undefined} onPress={() => onChange(option.value)}
-      style={({ pressed }) => ({ flex: 1, minHeight: size.touch, paddingVertical: space.sm, paddingHorizontal: space.xxs, justifyContent: 'center', alignItems: 'center',
-        borderRadius: radius.md, backgroundColor: option.value === value ? c.surface : 'transparent', opacity: pressed ? 0.6 : 1 })}>
-      <Text style={[type.subhead, { fontWeight: option.value === value ? '700' : '500', color: option.value === value ? c.text : c.muted, textAlign: 'center' }]}>{option.label}</Text>
+      style={({ pressed }) => ({ flex: 1, minHeight: size.touch, paddingVertical: space.xxs, opacity: pressed ? 0.6 : 1 })}>
+      <View collapsable={false} style={{ flex: 1, overflow: 'hidden', paddingVertical: space.xs, paddingHorizontal: space.xxs, justifyContent: 'center', alignItems: 'center',
+        borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: option.value === value ? c.surface : 'transparent' }}>
+        <Text style={[type.subhead, { fontWeight: option.value === value ? '700' : '500', color: option.value === value ? c.text : c.muted, textAlign: 'center' }]}>{option.label}</Text>
+      </View>
     </Pressable>)}
   </View>;
 }

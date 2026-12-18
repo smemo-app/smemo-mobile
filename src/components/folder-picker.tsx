@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Icon, type IconName } from './icon';
 import { IconButton } from './ui';
+import { folderPaths } from '@/lib/folders';
 import { errorMessage, type Folder } from '@/lib/types';
 import { radius, size, space, type, usePalette } from '@/theme';
 
@@ -23,6 +24,7 @@ export function FolderPicker({ visible, folders, selected, allowAll, title = 'Or
   onDelete?: (id: string) => Promise<void> | void;
 }) {
   const c = usePalette();
+  const paths = useMemo(() => folderPaths(folders), [folders]);
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState('');
   const [editingName, setEditingName] = useState('');
@@ -39,6 +41,14 @@ export function FolderPicker({ visible, folders, selected, allowAll, title = 'Or
     setBusy(true); setError('');
     try { await action(); } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
+  }
+
+  function confirmDelete(folder: Folder) {
+    if (!onDelete || busy) return;
+    Alert.alert('Ordner löschen?', '„' + paths.get(folder.id) + '“ wird entfernt. Gespräche und Unterordner bleiben erhalten und rücken eine Ebene nach oben.', [
+      { text: 'Abbrechen', style: 'cancel' },
+      { text: 'Löschen', style: 'destructive', onPress: () => { void run(() => onDelete(folder.id)); } },
+    ]);
   }
 
   // Reine Render-Hilfe (kein eigenes Component): eine Ordner-Zeile.
@@ -67,20 +77,20 @@ export function FolderPicker({ visible, folders, selected, allowAll, title = 'Or
           {folders.map(folder => editingId === folder.id
             ? <View key={folder.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, minHeight: size.touch }}>
               <Icon name="folder" size={size.smallIcon} color={c.muted} />
-              <TextInput value={editingName} onChangeText={setEditingName} autoFocus accessibilityLabel="Ordner umbenennen" placeholderTextColor={c.muted}
+              <TextInput maxLength={120} value={editingName} onChangeText={setEditingName} autoFocus accessibilityLabel="Ordner umbenennen" placeholderTextColor={c.muted}
                 style={[type.body, { color: c.text, flex: 1, minHeight: 40, borderBottomWidth: 1, borderColor: c.line }]} />
               <IconButton label="Speichern" icon="check" disabled={busy || !editingName.trim()} onPress={() => { void run(async () => { await onRename?.(folder.id, editingName.trim()); setEditingId(''); }); }} />
               <IconButton label="Abbrechen" icon="close" disabled={busy} onPress={() => setEditingId('')} />
             </View>
-            : <View key={folder.id}>{renderRow(selected === folder.id, 'folder', folder.name, () => { onSelect(folder.id); close(); },
+            : <View key={folder.id}>{renderRow(selected === folder.id, 'folder', paths.get(folder.id) || folder.name, () => { onSelect(folder.id); close(); },
               <>
                 {onRename && <IconButton label={'Ordner ' + folder.name + ' umbenennen'} icon="edit" disabled={busy} testID={'folder-rename-' + folder.id} onPress={() => { setEditingId(folder.id); setEditingName(folder.name); }} />}
-                {onDelete && <IconButton label={'Ordner ' + folder.name + ' löschen'} icon="trash" disabled={busy} testID={'folder-delete-' + folder.id} onPress={() => { void run(() => onDelete(folder.id)); }} />}
+                {onDelete && <IconButton label={'Ordner ' + folder.name + ' löschen'} icon="trash" disabled={busy} testID={'folder-delete-' + folder.id} onPress={() => confirmDelete(folder)} />}
               </>)}</View>)}
           {!folders.length && <Text style={[type.caption, { color: c.muted, paddingHorizontal: space.md, paddingVertical: space.sm }]}>Noch keine Ordner.</Text>}
         </ScrollView>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, borderTopWidth: 0.5, borderColor: c.line, paddingTop: space.sm }}>
-          <TextInput value={newName} onChangeText={setNewName} accessibilityLabel="Neuer Ordner" testID="folder-new" placeholder="Neuer Ordner …" placeholderTextColor={c.muted}
+          <TextInput maxLength={120} value={newName} onChangeText={setNewName} accessibilityLabel="Neuer Ordner" testID="folder-new" placeholder="Neuer Ordner …" placeholderTextColor={c.muted}
             style={[type.body, { color: c.text, flex: 1, minHeight: size.button, paddingHorizontal: space.md, backgroundColor: c.bg, borderRadius: radius.md, borderWidth: 1, borderColor: c.line }]} />
           <IconButton label="Ordner anlegen" icon="plus" disabled={busy || !newName.trim()} testID="folder-create"
             onPress={() => { void run(async () => { await onCreate(newName.trim()); setNewName(''); }); }} />

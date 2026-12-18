@@ -2,7 +2,7 @@
 
 Die App folgt der Idee eines ruhigen Audio-Notizbuchs. Aufnahme, Gespräche und
 Ergebnisse stehen im Vordergrund. Systemfarben passen die Oberfläche an Hell-
-und Dunkelmodus an; Terrakotta kennzeichnet Aktionen, Petrol und Apricot die
+und Dunkelmodus an; Terrakotta kennzeichnet Aktionen, Dunkelblau und Apricot die
 Aufnahme, Violett die KI-Auswertungen.
 
 ## Smemo-Logo
@@ -19,11 +19,9 @@ Mit ImageMagick 7 lassen sich die mitgelieferten PNGs bei Bedarf über
 
 - Kompakter Aufnahmebereich und Gesprächslisten mit mehr Platz für Titel.
 - Getrennt bedienbare Favoriten, verständliche Statusanzeigen und neutrale Tags
-  ohne Farbe mit Häkchen und mindestens 48 dp großen Touchflächen.
-- Ordner für Gespräche: Filter (Alle, Ohne Ordner oder je Ordner), Ordner
-  anlegen, umbenennen und löschen sowie Gespräche verschieben. Ordner liegen auf
-  dem Server; der Ordner eines Gesprächs erscheint in der Liste.
-- Suche, Status, Favoriten und Tags wirken zusammen. Trefferzahl, Leerzustand
+  mit Häkchen und mindestens 48 dp großen Touchflächen.
+- Unter „Ordner verwalten“ kannst du Ordner umbenennen und nach einer Bestätigung löschen.
+- Suche, Zeitraum, Ordner, Status, Favoriten und Tags wirken zusammen. Trefferzahl, Leerzustand
   und Zurücksetzen berücksichtigen alle aktiven Filter.
 - Chatoptionen und Tagbearbeitung lassen sich aufklappen, damit Verlauf und
   Auswertungen mehr Platz erhalten.
@@ -45,9 +43,27 @@ Mit ImageMagick 7 lassen sich die mitgelieferten PNGs bei Bedarf über
   einer Pause ruht der Check; beim Fortsetzen beginnt sein Intervall neu. Beginn,
   Ende, Dauer und Audioposition jeder Pause erscheinen nach dem Upload im
   Aufnahmeprotokoll. Pausen erzeugen keine Stille in der Audiodatei.
-- Unter „Stimmen zuordnen“ lassen sich erkannte Stimmen mit Personen und Rollen
-  verbinden. Eigene vorhandene Stimmprofile können ausgewählt werden. Namen und
-  Rollen gelten für das Gespräch und erscheinen in Transkript und neuem KI-Kontext.
+- Vor dem Hochladen kannst du die Anzahl der Stimmen vorgeben. Ein begonnener
+  Upload behält die Wahl beim Fortsetzen. Standard ist „Automatisch“.
+- Unter „Stimmen zuordnen“ kannst du Vorschläge prüfen und eigene Profile auswählen.
+  Erst „Speichern“ übernimmt die Zuordnung für das Gespräch. Die Rolle gilt nur hier.
+  Zum Anlegen oder Aktualisieren eines gleichnamigen Profils gib den Namen ein und
+  aktiviere mit Zustimmung der Person „Stimme für künftige Gespräche merken“.
+  Dafür braucht Smemo mindestens 1,5 Sekunden verwertbare Sprache. Ohne geeignete
+  Probe kannst du weiterhin Namen und Rollen vergeben.
+
+## Gespräche und Aufnahme
+
+Auf der Startseite öffnet das Mikrofon die Aufnahme. Die Tonspur neben dem
+Mikrofon dient dort zur Orientierung. Im Recorder zeigt sie den gemessenen
+Eingangspegel. Bei reduzierter Bewegung leuchten die Balken an festen Positionen.
+
+Der Stern neben der Suche filtert die Liste, der Stern einer Zeile markiert
+dieses Gespräch. Die Ordnerauswahl in der Kopfzeile bündelt Zeitraum und Ablage.
+Eine längere Berührung einer Zeile aktiviert dieselbe Mehrfachauswahl wie
+„Auswählen“. Die Schaltfläche zum Verschieben bleibt unter der Liste erreichbar.
+
+[Bedienung und weitere Vorschläge](FEATURES.md)
 
 ## Nächste sinnvolle Funktionen
 

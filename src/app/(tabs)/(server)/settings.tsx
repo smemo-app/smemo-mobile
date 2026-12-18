@@ -32,21 +32,21 @@ export default function SettingsScreen() {
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
-  return <Screen>
-    <View style={{ flexDirection: 'row', alignItems: 'center', padding: space.lg, gap: space.md,
-      backgroundColor: saved ? c.successTint : c.tint, borderRadius: radius.hero }}>
+  return <Screen contentContainerStyle={{ gap: space.md, paddingTop: space.xs }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', padding: space.sm, gap: space.sm,
+      backgroundColor: saved ? c.successTint : c.tint, borderRadius: radius.lg, borderCurve: 'continuous' }}>
       <SmemoLogo variant="login" />
       <View style={{ flex: 1, gap: space.xxs }}>
         <Text accessibilityRole="header" style={[type.heading, { color: c.text }]}>
           {saved ? verified ? 'Erfolgreich verbunden' : 'Smemo-Konto' : 'Bei Smemo anmelden'}
         </Text>
         <Text style={[type.subhead, { color: c.muted }]}>
-          {saved ? verified ? 'Die Verbindung wurde gerade geprüft.' : 'Deine Sitzung ist auf diesem Gerät gespeichert.'
-            : 'Verwende dieselben Anmeldedaten wie in der Web-App.'}
+          {saved ? verified ? 'Verbindung geprüft.' : 'Deine Sitzung ist gespeichert.'
+            : 'Nutze dein Konto aus der Web-App.'}
         </Text>
       </View>
     </View>
-    <View style={{ gap: space.lg }}>
+    <View style={{ gap: space.sm }}>
       <Input label="Server-Adresse" value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://dein-smemo-server.ch" editable={!busy} testID="server-url" />
       {process.env.EXPO_OS === 'ios' && url.trim().toLowerCase().startsWith('https://') && <Text style={[type.caption, { color: c.muted }]}>Verwendet dein Server eine lokale Smemo-CA, installiere sie auf deinem iPhone und aktiviere das Zertifikatsvertrauen in den Einstellungen.</Text>}
       <Input label="Benutzername" value={username} onChangeText={setUsername} autoComplete="username" autoCapitalize="none" autoCorrect={false} placeholder="Dein Smemo-Benutzerkonto" editable={!busy} testID="server-username" />

@@ -11,16 +11,16 @@ function semanticColors(scheme: ColorSchemeName | null) {
   // appearance changes instead of freezing the first scheme at module load.
   return {
     bg: Platform.select({ ios: Color.ios.systemGroupedBackground, android: Color.android.dynamic.surface, default: web.bg })!,
-    surface: Platform.select({ ios: Color.ios.secondarySystemGroupedBackground, android: Color.android.dynamic.surfaceContainerLowest, default: web.surface })!,
-    inset: Platform.select({ ios: Color.ios.tertiarySystemFill, android: Color.android.dynamic.surfaceContainerHigh, default: web.inset })!,
+    surface: Platform.select({ ios: Color.ios.secondarySystemGroupedBackground, android: scheme === 'dark' ? Color.android.dynamic.surfaceContainerHigh : Color.android.dynamic.surfaceContainerLowest, default: web.surface })!,
+    inset: Platform.select({ ios: Color.ios.tertiarySystemFill, android: scheme === 'dark' ? Color.android.dynamic.surfaceContainerLow : Color.android.dynamic.surfaceContainerHigh, default: web.inset })!,
     text: Platform.select({ ios: Color.ios.label, android: Color.android.dynamic.onSurface, default: web.text })!,
     muted: Platform.select({ ios: Color.ios.secondaryLabel, android: Color.android.dynamic.onSurfaceVariant, default: web.muted })!,
     line: Platform.select({ ios: Color.ios.separator, android: Color.android.dynamic.outlineVariant, default: web.line })!,
   };
 }
 const brand = {
-  light: { accent: '#BF4328', onAccent: '#FFFFFF', tint: '#FFF0E9', success: '#22654C', successTint: '#E4F3EB', danger: '#B52F36', dangerTint: '#FCECEE', hero: '#202D34', onHero: '#FFFFFF', heroMuted: '#C1CCD0', heroAccent: '#FFAD8E', violet: '#62529B', violetTint: '#EEEAF8' },
-  dark: { accent: '#FFAD8E', onAccent: '#361208', tint: '#45271E', success: '#99D6B7', successTint: '#203B30', danger: '#FFB3B8', dangerTint: '#48252A', hero: '#283A42', onHero: '#FFFFFF', heroMuted: '#D0DADD', heroAccent: '#FFAD8E', violet: '#D2BFFC', violetTint: '#383047' },
+  light: { accent: '#BF4328', onAccent: '#FFFFFF', tint: '#FFF0E9', success: '#22654C', successTint: '#E4F3EB', danger: '#B52F36', dangerTint: '#FCECEE', hero: '#163451', onHero: '#FFFFFF', heroMuted: '#D3DFEA', heroAccent: '#FFAD8E', audio: '#235884', audioTint: '#E1EDF7', violet: '#62529B', violetTint: '#EEEAF8' },
+  dark: { accent: '#FFAD8E', onAccent: '#361208', tint: '#45271E', success: '#99D6B7', successTint: '#203B30', danger: '#FFB3B8', dangerTint: '#48252A', hero: '#1B3853', onHero: '#FFFFFF', heroMuted: '#D0DADD', heroAccent: '#FFAD8E', audio: '#A0D3FC', audioTint: '#203B54', violet: '#D2BFFC', violetTint: '#383047' },
 } as const;
 export function usePalette() {
   const scheme = useColorScheme();
@@ -29,7 +29,7 @@ export function usePalette() {
 }
 export const space = { xxs: 4, xs: 8, sm: 12, md: 16, lg: 20, xl: 24, xxl: 32, huge: 40, giant: 48, section: 64 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, xl: 24, hero: 28, pill: 999 } as const;
-export const size = { colorDot: 10, smallIcon: 16, icon: 22, largeIcon: 28, avatar: 44, touch: 48, button: 54, record: 88, maxWidth: 760 } as const;
+export const size = { smallIcon: 16, icon: 22, largeIcon: 28, avatar: 44, touch: 48, button: 54, record: 88, maxWidth: 760 } as const;
 export const motion = { press: 120, feedback: 180, pulse: 1200 } as const;
 export const type = {
   display: { fontSize: 34, lineHeight: 40, fontWeight: '700', letterSpacing: -1.1 },

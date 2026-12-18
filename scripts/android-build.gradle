@@ -2,6 +2,16 @@
 // of the host CPU count. Applied as an init script; generated Android files
 // remain managed by Expo.
 gradle.beforeProject { project ->
+    // Expo inlines this URL in JS. Changing it must invalidate the bundle even
+    // when the source files are identical between a local test and a release.
+    project.pluginManager.withPlugin("com.android.application") {
+        def apiUrl = project.providers.environmentVariable("EXPO_PUBLIC_API_URL").orElse("")
+        project.tasks.configureEach { task ->
+            if (task.name.startsWith("createBundle") && task.name.endsWith("JsAndAssets")) {
+                task.inputs.property("smemoApiUrl", apiUrl)
+            }
+        }
+    }
     ["com.android.application", "com.android.library"].each { plugin ->
         project.pluginManager.withPlugin(plugin) {
             project.extensions.getByName("android").defaultConfig.externalNativeBuild.cmake.arguments.addAll([

@@ -4,6 +4,7 @@ export type LoginCredentials = { username: string; password: string; totp?: stri
 export type Folder = { id: string; name: string; parent_id?: string | null };
 
 export type Session = {
+  folder_id?: string | null;
   id: string;
   title: string;
   status: string;
@@ -13,7 +14,6 @@ export type Session = {
   stage_message: string;
   error: string;
   favorite?: boolean;
-  folder_id?: string | null;
   tags?: Tag[];
 };
 
@@ -47,6 +47,9 @@ export type SpeakerCluster = {
   label: string;
   role?: string | null;
   profile_id?: string | null;
+  suggested_profile_id?: string | null;
+  voice_sample_ms?: number | null;
+  embedding_path?: string | null;
 };
 
 export type VoiceProfile = { id: string; name: string };
@@ -124,9 +127,13 @@ export type ChatModels = {
 export type ChatSkill = { key: string; title: string; description: string; source: string };
 export type Tag = { id: string; label: string };
 export type ChatSource = {
+  citation?: number;
+  cited?: boolean;
+  kind?: 'retrieval' | 'full';
+  truncated?: boolean;
   session_id: string;
   title: string;
-  start_ms: number;
+  start_ms: number | null;
   speaker: string;
   text: string;
 };

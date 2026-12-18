@@ -153,7 +153,7 @@ export function createApi(connection: Connection) {
     folders: () => request<{ folders: Folder[] }>('/folders'),
     createFolder: (payload: { name: string; parent_id?: string | null }) =>
       request<{ folder: Folder }>('/folders', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, name: payload.name.trim() }),
       }),
     updateFolder: (id: string, payload: { name?: string; move?: boolean; parent_id?: string | null }) =>
       request<{ folder: Folder }>(`/folders/${encodeURIComponent(id)}`, {
@@ -167,11 +167,11 @@ export function createApi(connection: Connection) {
     tags: () => request<{ tags: Tag[] }>('/tags'),
     setSessionTags: (id: string, tags: { label: string }[]) =>
       request<{ tags: Tag[] }>(`/sessions/${encodeURIComponent(id)}/tags`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags }),
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags: tags.map(({ label }) => ({ label })) }),
       }),
     setChatTags: (id: string, tags: { label: string }[]) =>
       request<{ tags: Tag[] }>(`/chats/${encodeURIComponent(id)}/tags`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags }),
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags: tags.map(({ label }) => ({ label })) }),
       }),
     updateSession: (id: string, payload: { favorite?: boolean; title?: string }) =>
       request<SessionDetail>(`/sessions/${encodeURIComponent(id)}`, {
@@ -179,10 +179,10 @@ export function createApi(connection: Connection) {
       }),
     detail: (id: string) => request<SessionDetail>(`/sessions/${encodeURIComponent(id)}`),
     profiles: () => request<{ profiles: VoiceProfile[] }>('/profiles'),
-    updateSpeaker: (id: string, clusterId: string, payload: { label: string; role?: string; profile_id?: string | null }) =>
+    updateSpeaker: (id: string, clusterId: string, payload: { label: string; role?: string; profile_id?: string | null; remember?: boolean }) =>
       request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/speakers/${encodeURIComponent(clusterId)}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, remember: false }),
+        body: JSON.stringify({ ...payload, remember: payload.remember === true && !payload.profile_id }),
       }),
     prompts: () => request<{ prompts: Prompt[] }>('/prompts'),
     analyze: (id: string, templateKey: string) => request(`/sessions/${encodeURIComponent(id)}/analyses`, {

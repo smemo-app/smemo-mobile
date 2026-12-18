@@ -9,7 +9,7 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 - App-Tutorial beim ersten normalen Start, später unter „Verbindung“ erneut aufrufbar.
 - Aufnahme-Check mit einstellbarem Intervall und automatischem Sichern ohne Bestätigung.
 - Pause und Fortsetzen innerhalb einer Aufnahme mit verschlüsseltem Pausenprotokoll auf dem Server.
-- Personen und Rollen zu Stimmen zuweisen, optional mit eigenen vorhandenen Stimmprofilen.
+- Stimmenzahl vor dem Upload wählen, Zuordnungsvorschläge prüfen, Personen und Rollen zuweisen und bei Bedarf Stimmen für künftige Gespräche merken.
 - Mit Server-Adresse, Benutzername, Passwort und optionalem 2FA-Code anmelden.
 - Verbindung im iOS-Schlüsselbund bzw. Android SecureStore speichern.
 - Meetings auflisten, Transkripte mit Sprecherlabels lesen und Verarbeitungsstatus verfolgen.
@@ -19,7 +19,8 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 - Vorhandene KI-Vorlagen aus dem Backend laden und Auswertungen starten/anzeigen.
 - Fehlgeschlagene Transkriptionen erneut verarbeiten.
 - Native Tab-Navigation für Gespräche und Server-Verbindung; Aufnahme als eigener Dialog.
-- Gesprächssuche, Statusfilter, Ordner (anlegen, umbenennen, löschen, verschieben) und Suche nach Text oder Sprecher im Transkript.
+- [Gespräche suchen und ordnen](docs/FEATURES.md) mit Ordnern, Mehrfachauswahl, Tags, Favoriten, Status und Zeitraum.
+- Suche nach Text oder Sprecher im Transkript. Im Chat lassen sich mehrere Aufnahmen als Kontext wählen, Belege direkt aufklappen und zitierte Transkriptstellen öffnen.
 - Mikrofonpegel aus der tatsächlichen Aufnahme und lokale Audiovorschau mit Wiedergabe und Positionsregler.
 - Lesbare Auswertungen, native Vorlagenauswahl und Teilen über den Systemdialog.
 - Systemabhängiger Hell-/Dunkelmodus, skalierbare Schrift und reduzierte Animationen bei entsprechender Geräteeinstellung.
@@ -148,10 +149,15 @@ Voraussetzung: Node.js 22.13+, JDK 17 und Android SDK (`ANDROID_HOME`).
 
 ```bash
 npm ci
-SMEMO_RELEASE_APK=1 npx expo prebuild --platform android --clean
-cd android && ./gradlew assembleRelease
+export SMEMO_RELEASE_APK=1
+npx expo prebuild --platform android --clean
+cd android && ./gradlew assembleRelease --init-script ../scripts/android-build.gradle
 # Ergebnis: android/app/build/outputs/apk/release/app-release.apk
 ```
+
+Wenn du die voreingestellte Serveradresse wechselst, exportiere
+`EXPO_PUBLIC_API_URL` vor dem Build. Das Gradle-Skript berücksichtigt die
+Adresse auch bei wiederholten Builds mit unverändertem Quellcode.
 
 `SMEMO_DEV_HTTP=1` erzeugt die LAN-Variante mit HTTP-Erlaubnis, `SMEMO_VERSION_CODE`
 setzt die Build-Nummer. Ohne `SMEMO_RELEASE_APK` entsteht wieder ein

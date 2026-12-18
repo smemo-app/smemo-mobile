@@ -1,48 +1,57 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BackHandler, FlatList, Keyboard, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
+import Animated, { Easing, FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { Button, Chip, FavoriteButton, contentStyle, EmptyState, ErrorNotice, IconButton, Loading, Segmented } from '@/components/ui';
 import { Icon } from '@/components/icon';
-import { FolderPicker } from '@/components/folder-picker';
+import { LibrarySearch } from '@/components/library-search';
+import { RecordingAction } from '@/components/recording-action';
 import { StatusBadge } from '@/components/status-badge';
 import { useApi, useConnection } from '@/lib/connection';
 import { activeStatuses, errorMessage, statusLabels, type Folder, type Session } from '@/lib/types';
-import { durationLabel, searchable, shortDate } from '@/lib/presentation';
+import { durationLabel, shortDate } from '@/lib/presentation';
 import { availableTags, clearFilters, hasFilters, matchesMetadata } from '@/lib/list-filters';
-import { radius, size, space, type, usePalette } from '@/theme';
-
-// undefined = alle Ordner, null = „Ohne Ordner“, string = Ordner-ID.
-type FolderFilter = string | null | undefined;
+import { folderPaths, matchesPeriod, matchesSessionSearch } from '@/lib/folders';
+import { allSessions, periods, useLibrary } from '@/lib/library';
+import { motion, radius, size, space, type, usePalette } from '@/theme';
 
 export default function HomeScreen() {
   const c = usePalette();
   const api = useApi();
+  const reduced = useReducedMotion();
   const { configured } = useConnection();
-  const previousApi = useRef(api);
+  const { scope, setScope, selection, setSelection, notice, setNotice } = useLibrary();
   const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [folders, setFolders] = useState<Folder[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [filters, setFilters] = useState(clearFilters);
-  const [folders, setFolders] = useState<Folder[]>([]);
-  const [activeFolder, setActiveFolder] = useState<FolderFilter>(undefined);
-  const [folderOpen, setFolderOpen] = useState(false);
+  const [pending, setPending] = useState<string[]>([]);
   const { query, favorites, tag } = filters;
-  const filtered = hasFilters(filters);
+  const filtered = hasFilters(filters) || !!scope.folder || scope.period !== 'all';
   const tags = useMemo(() => availableTags(sessions || []), [sessions]);
-  const reset = () => { setFilters(clearFilters); setActiveFolder(undefined); };
+  const paths = useMemo(() => folderPaths(folders), [folders]);
+  const reset = () => { Keyboard.dismiss(); setFilters(clearFilters); setScope(allSessions); };
+  const selecting = selection !== null;
 
   useFocusEffect(useCallback(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-    if (!configured) { setSessions(null); setError(''); return; }
-    if (previousApi.current !== api) { setSessions(null); setFilters(clearFilters); previousApi.current = api; }
-    const folder = activeFolder === undefined ? undefined : activeFolder === null ? 'root' : activeFolder;
+    if (!configured) return;
+    // Older servers can still list recordings when they don't provide folders.
+    api.folders().then(data => {
+      if (!active) return;
+      setFolders(data.folders);
+      setScope(current => current.folder && current.folder !== 'root' && !data.folders.some(f => f.id === current.folder)
+        ? { ...current, folder: '' } : current);
+    }).catch(() => { /* Folder errors and retry are available in the folder picker. */ });
     async function load() {
       try {
-        const data = await api.sessions({ folder });
+        const data = await api.sessions();
         if (!active) return;
         setSessions(data.sessions); setError('');
+        setSelection(ids => ids?.filter(id => data.sessions.some(s => s.id === id)) ?? null);
         if (data.sessions.some(s => activeStatuses.has(s.status) || s.status === 'capturing')) timer = setTimeout(load, 4000);
       } catch (e) { if (active) setError(errorMessage(e)); }
       finally { if (active) setRefreshing(false); }
@@ -51,108 +60,144 @@ export default function HomeScreen() {
     return () => { active = false; clearTimeout(timer); };
     // Pull-to-refresh restarts the focused request and its polling timer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, configured, refresh, activeFolder]));
-  const loadFolders = useCallback(async () => {
-    try { const data = await api.folders(); setFolders(data.folders); }
-    catch { /* Ordner sind optional. */ }
-  }, [api]);
+  }, [api, configured, refresh, setScope, setSelection]));
+
   useFocusEffect(useCallback(() => {
-    if (!configured) { setFolders([]); return; }
-    let active = true;
-    api.folders().then(data => { if (active) setFolders(data.folders); }).catch(() => { /* optional */ });
-    return () => { active = false; };
-  }, [api, configured]));
-  async function createFolder(name: string) { await api.createFolder({ name }); await loadFolders(); }
-  async function renameFolder(id: string, name: string) { await api.updateFolder(id, { name }); await loadFolders(); }
-  async function deleteFolder(id: string) {
-    await api.deleteFolder(id);
-    if (activeFolder === id) setActiveFolder(undefined);
-    await loadFolders();
-    setRefresh(n => n + 1);
-  }
-  const folderName = useCallback((id?: string | null) => folders.find(folder => folder.id === id)?.name, [folders]);
-  const folderLabel = activeFolder === undefined ? 'Alle Ordner' : activeFolder === null ? 'Ohne Ordner' : folderName(activeFolder) || 'Ordner';
+    if (!selecting) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { setSelection(null); return true; });
+    return () => back.remove();
+  }, [selecting, setSelection]));
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 5000);
+    return () => clearTimeout(timer);
+  }, [notice, setNotice]);
+
   async function toggleFavorite(session: Session) {
+    if (pending.includes(session.id)) return;
+    setPending(current => [...current, session.id]);
     try {
       await api.updateSession(session.id, { favorite: !session.favorite });
       setSessions(list => (list || []).map(item => item.id === session.id ? { ...item, favorite: !session.favorite } : item));
+      setError('');
     } catch (e) { setError(errorMessage(e)); }
+    finally { setPending(current => current.filter(id => id !== session.id)); }
   }
+
+  function toggleSelection(id: string) {
+    setSelection(ids => {
+      if (!ids) return [id];
+      if (ids.includes(id)) return ids.filter(value => value !== id);
+      return ids.length < 500 ? [...ids, id] : ids;
+    });
+  }
+
   const visible = useMemo(() => {
-    const needle = searchable(filters.query);
-    return (sessions || []).filter(item => matchesMetadata(item, filters, activeStatuses) &&
-      (!needle || searchable(item.title).includes(needle)));
-  }, [sessions, filters]);
+    const now = new Date();
+    return (sessions || []).filter(item => matchesMetadata(item, filters, activeStatuses)
+      && (!scope.folder || scope.folder === (item.folder_id || 'root'))
+      && matchesPeriod(item.created_at, scope.period, now)
+      && matchesSessionSearch(item, filters.query, paths));
+  }, [sessions, filters, paths, scope]);
   const total = (sessions || []).reduce((sum, s) => sum + s.duration_ms, 0);
   const countLabel = sessions && (filtered
     ? visible.length + ' von ' + sessions.length + (sessions.length === 1 ? ' Gespräch' : ' Gesprächen')
     : sessions.length + (sessions.length === 1 ? ' Gespräch' : ' Gespräche') + (total ? ' · ' + durationLabel(total) : ''));
+  const folderName = scope.folder === 'root' ? 'Ohne Ordner' : paths.get(scope.folder);
+  const periodName = periods.find(item => item.value === scope.period)?.label;
+  const filterChip = !!scope.folder || scope.period !== 'all' || !!tags.length;
 
-  return <>
-    <FlatList style={{ flex: 1, backgroundColor: c.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-    data={visible} keyExtractor={item => item.id} testID="meeting-list" contentContainerStyle={[contentStyle, { gap: 0, paddingTop: space.md, paddingBottom: space.xxl }]}
-    refreshControl={<RefreshControl refreshing={refreshing && configured} onRefresh={() => { setRefreshing(true); setRefresh(n => n + 1); }} tintColor={c.accent} colors={[c.accent]} />}
-    ListHeaderComponent={<View style={{ gap: space.sm }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={configured ? 'Neue Aufnahme' : 'Server verbinden'} testID="new-recording" onPress={() => router.push(configured ? '/record' : '/settings')}
-        style={({ pressed }) => ({ backgroundColor: c.hero, borderRadius: radius.xl, borderCurve: 'continuous', padding: space.md, gap: space.sm, flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.85 : 1 })}>
-        <View style={{ flex: 1, gap: space.xxs }}><Text style={[type.heading, { color: c.onHero }]}>{configured ? 'Neue Aufnahme' : 'Server verbinden'}</Text><Text style={[type.subhead, { color: c.heroMuted }]}>{configured ? 'Audio aufnehmen oder importieren' : 'Smemo einrichten'}</Text></View>
-        <View style={{ width: size.touch, height: size.touch, borderRadius: radius.pill, backgroundColor: c.heroAccent, justifyContent: 'center', alignItems: 'center' }}><Icon name={configured ? 'mic' : 'server'} size={size.largeIcon} color={c.hero} /></View>
-      </Pressable>
-      <ErrorNotice message={error} onRetry={() => setRefresh(n => n + 1)} />
-      {configured && <>
-        <View style={{ minHeight: size.button, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: space.md, backgroundColor: c.surface, borderRadius: radius.lg }}>
-          <Icon name="search" color={c.muted} /><TextInput value={query} onChangeText={query => setFilters({ ...filters, query })} accessibilityLabel="Gespräche suchen" testID="meeting-search" placeholder="Gespräch suchen …" placeholderTextColor={c.muted} returnKeyType="search"
-            style={[type.body, { color: c.text, flex: 1, minHeight: size.button, paddingVertical: space.sm }]} />
-          {!!query && <IconButton label="Suche löschen" icon="close" onPress={() => setFilters({ ...filters, query: '' })} />}
-        </View>
-        <Segmented value={filters.status} onChange={status => setFilters({ ...filters, status })} testID="meeting-filter" options={[{ value: 'all', label: 'Alle' }, { value: 'ready', label: 'Fertig' }, { value: 'active', label: 'In Arbeit' }]} />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.xs }}>
-          <Chip label={folderLabel} icon="folder" selected={activeFolder !== undefined} testID="meeting-folder-filter"
-            onPress={() => setFolderOpen(true)} />
-          <Chip label="Favoriten" testID="meeting-fav-only" icon={favorites ? 'starFilled' : 'star'} selected={favorites}
-            onPress={() => setFilters({ ...filters, favorites: !favorites })} />
-          {tags.map(item => <Chip key={item.id} label={item.label} selected={tag === item.id}
-            testID={'tag-filter-' + item.id} onPress={() => setFilters({ ...filters, tag: tag === item.id ? '' : item.id })} />)}
-        </ScrollView>
+  return <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <FlatList style={{ flex: 1 }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+      data={visible} keyExtractor={item => item.id} testID="meeting-list" contentContainerStyle={[contentStyle, { gap: 0, paddingTop: space.xs, paddingBottom: space.xxl }]}
+      refreshControl={<RefreshControl refreshing={refreshing && configured} onRefresh={() => { setRefreshing(true); setRefresh(n => n + 1); }} tintColor={c.accent} colors={[c.accent]} />}
+      ListHeaderComponent={<View style={{ gap: space.xs }}>
+        {!selecting && <RecordingAction connected={configured} onPress={() => router.push(configured ? '/record' : '/settings')} />}
+        <ErrorNotice message={error} onRetry={() => setRefresh(n => n + 1)} />
+        {!!notice && <Animated.View entering={reduced ? undefined : FadeIn.duration(motion.feedback).easing(Easing.bezier(0.23, 1, 0.32, 1))}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingStart: space.sm, gap: space.xs, backgroundColor: c.successTint, borderRadius: radius.lg }}>
+            <Icon name="check" color={c.success} />
+            <Text accessibilityLiveRegion="polite" style={[type.subhead, { color: c.success, flex: 1 }]}>{notice}</Text>
+            <IconButton label="Hinweis schließen" icon="close" onPress={() => setNotice('')} />
+          </View>
+        </Animated.View>}
+        {configured && !selecting && <>
+          <LibrarySearch value={query} onChangeText={query => setFilters({ ...filters, query })} label="Gespräche suchen"
+            searchID="meeting-search" favoritesID="meeting-fav-only" placeholder="Gespräche suchen" favorites={favorites}
+            onToggleFavorites={() => setFilters({ ...filters, favorites: !favorites })} />
+          <Segmented value={filters.status} onChange={status => setFilters({ ...filters, status })} testID="meeting-filter" options={[{ value: 'all', label: 'Alle' }, { value: 'ready', label: 'Fertig' }, { value: 'active', label: 'In Arbeit' }]} />
+          {filterChip && <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.xs }}>
+            {!!scope.folder && <Chip label={folderName ?? 'Ordner'} icon="folder" selected removable accessibilityLabel="Ordnerfilter entfernen"
+              onPress={() => setScope({ ...scope, folder: '' })} />}
+            {scope.period !== 'all' && <Chip label={periodName ?? ''} icon="clock" selected removable accessibilityLabel="Zeitraum entfernen"
+              onPress={() => setScope({ ...scope, period: 'all' })} />}
+            {tags.map(item => <Chip key={item.id} label={item.label} selected={tag === item.id}
+              testID={'tag-filter-' + item.id} onPress={() => setFilters({ ...filters, tag: tag === item.id ? '' : item.id })} />)}
+          </ScrollView>}
+        </>}
         {sessions && <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.xs }}>
-          <Text style={[type.caption, { color: c.muted }]}>{countLabel}</Text>
-          {!filtered && !error && <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs }}>
-            <View style={{ width: space.xxs, height: space.xxs, borderRadius: radius.pill, backgroundColor: c.success }} />
-            <Text style={[type.caption, { color: c.muted }]}>Verbunden</Text>
-          </View>}
-          {filtered && visible.length > 0 && <Pressable testID="meeting-reset" accessibilityRole="button" onPress={reset}
-            style={{ minHeight: size.touch, justifyContent: 'center' }}>
-            <Text style={[type.subhead, { color: c.accent }]}>Filter zurücksetzen</Text>
+          <View style={{ flexDirection: 'row', gap: space.xs, alignItems: 'center' }}>
+            {!error && <View accessibilityLabel="Verbunden" accessible style={{ width: space.xs, height: space.xs, borderRadius: radius.pill, backgroundColor: c.success }} />}
+            <Text style={[type.caption, { color: c.muted }]}>{countLabel}</Text>
+          </View>
+          {!selecting && filtered && !visible.length && <Pressable testID="meeting-reset" accessibilityRole="button" onPress={reset}
+            style={({ pressed }) => ({ minHeight: size.touch, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
+            <Text style={[type.caption, { color: c.accent, fontWeight: '600' }]}>Filter löschen</Text>
           </Pressable>}
+          {!selecting && !!visible.length && <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+            {filtered && <IconButton testID="meeting-reset" label="Filter zurücksetzen" icon="close" onPress={reset} />}
+            <Pressable accessibilityRole="button" testID="meeting-select" onPress={() => { Keyboard.dismiss(); setSelection([]); }}
+              style={({ pressed }) => ({ minHeight: size.touch, justifyContent: 'center', opacity: pressed ? 0.55 : 1 })}>
+              <Text style={[type.caption, { color: c.accent, fontWeight: '600' }]}>Auswählen</Text>
+            </Pressable>
+          </View>}
         </View>}
-      </>}
+      </View>}
+      ListEmptyComponent={!configured ? <EmptyState title="Alles beginnt mit einem Gespräch." message="Aufnahmen, Transkripte und Auswertungen bleiben auf deinem eigenen Server." icon="shield" />
+        : sessions === null ? (error ? undefined : <Loading label="Gespräche werden geladen …" />)
+        : filtered ? <EmptyState title="Kein passendes Gespräch" message="Suche nach Titel, Tag oder Ordner. Du kannst auch die Filter ändern." icon="search">
+            {!!scope.folder && <Button title="In allen Ordnern suchen" variant="secondary" onPress={() => setScope({ ...scope, folder: '' })} />}
+          </EmptyState>
+        : <EmptyState title="Noch keine Gespräche" message="Starte eine neue Aufnahme oder importiere eine Audiodatei." />}
+      renderItem={({ item }) => {
+        const selected = !!selection?.includes(item.id);
+        const disabled = selection?.length === 500 && !selected;
+        const path = item.folder_id && paths.get(item.folder_id);
+        const ready = item.status === 'done' || item.status === 'completed';
+        return <View style={{ flexDirection: 'row', alignItems: 'center', borderBottomWidth: 0.5, borderColor: c.line }}>
+          <Pressable onPress={() => selecting ? toggleSelection(item.id) : router.push({ pathname: '/session/[id]', params: { id: item.id } })}
+            disabled={disabled} onLongPress={selecting ? undefined : () => { Keyboard.dismiss(); toggleSelection(item.id); }}
+            accessibilityRole={selecting ? 'checkbox' : 'button'} accessibilityState={selecting ? { checked: selected, disabled } : undefined}
+            accessibilityLabel={[item.title, shortDate(item.created_at), durationLabel(item.duration_ms), statusLabels[item.status] || item.status, path].filter(Boolean).join(', ')}
+            testID={'meeting-' + item.id}
+            style={({ pressed }) => ({ flex: 1, paddingVertical: space.sm, minHeight: space.section, flexDirection: 'row', alignItems: 'center', gap: space.sm, opacity: disabled ? 0.45 : 1, backgroundColor: pressed ? c.inset : 'transparent' })}>
+            {selecting ? <Icon name={selected ? 'select' : 'circle'} color={selected ? c.accent : c.muted} size={size.largeIcon} />
+              : <View style={{ width: space.huge, height: space.huge, borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: ready ? c.audioTint : c.tint, justifyContent: 'center', alignItems: 'center' }}>
+                <Icon name={ready ? 'wave' : item.status === 'failed' ? 'alert' : 'clock'} color={ready ? c.audio : c.accent} />
+              </View>}
+            <View style={{ flex: 1, gap: space.xxs }}>
+              <Text numberOfLines={2} style={[type.headline, { color: c.text }]}>{item.title}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs }}>
+                <Text style={[type.caption, { color: c.muted }]}>{shortDate(item.created_at)} · {durationLabel(item.duration_ms)}</Text>
+                {!ready && <StatusBadge status={item.status} />}
+              </View>
+              {!!path && <View style={{ flexDirection: 'row', gap: space.xxs, alignItems: 'center' }}>
+                <Icon name="folder" color={c.audio} size={size.smallIcon} />
+                <Text style={[type.caption, { color: c.audio, flex: 1 }]}>{path}</Text>
+              </View>}
+              {!!item.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }}>
+                {item.tags.map(tag => <Chip key={tag.id} label={tag.label} />)}
+              </View>}
+            </View>
+          </Pressable>
+          {!selecting && <FavoriteButton disabled={pending.includes(item.id)} favorite={!!item.favorite} label={'Favorit · ' + item.title} testID={'meeting-fav-' + item.id} onPress={() => { void toggleFavorite(item); }} />}
+        </View>;
+      }} />
+    {selection && <View style={[contentStyle, { gap: space.xs, paddingVertical: space.xs }]}>
+      {selection.length === 500 && <Text style={[type.caption, { color: c.muted }]}>Bis zu 500 Gespräche gleichzeitig.</Text>}
+      <Button title={selection.length ? selection.length + ' verschieben' : 'Gespräche auswählen'} icon="folder" disabled={!selection.length}
+        testID="move-selected" onPress={() => router.push('/folders')} />
     </View>}
-    ListEmptyComponent={!configured ? <EmptyState title="Alles beginnt mit einem Gespräch." message="Aufnahmen, Transkripte und Auswertungen bleiben auf deinem eigenen Server." icon="shield" />
-      : sessions === null ? (error ? undefined : <Loading label="Gespräche werden geladen …" />)
-      : filtered ? <EmptyState title="Kein passendes Gespräch" message="Ändere deine Suche oder die Filter." icon="search">
-          <Button testID="meeting-reset" title="Alle Gespräche anzeigen" variant="ghost" onPress={reset} />
-        </EmptyState>
-      : <EmptyState title="Noch keine Gespräche" message="Starte eine neue Aufnahme oder importiere eine Audiodatei." />}
-    renderItem={({ item }) => <View style={{ flexDirection: 'row', alignItems: 'center', borderBottomWidth: 0.5, borderColor: c.line }}>
-      <Pressable onPress={() => router.push({ pathname: '/session/[id]', params: { id: item.id } })}
-        accessibilityRole="button" accessibilityLabel={item.title + ', ' + durationLabel(item.duration_ms) + ', ' + (statusLabels[item.status] || item.status)} testID={'meeting-' + item.id}
-        style={({ pressed }) => ({ flex: 1, paddingVertical: space.md, gap: space.xxs, backgroundColor: pressed ? c.inset : 'transparent' })}>
-        <Text numberOfLines={2} style={[type.headline, { color: c.text }]}>{item.title}</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs }}>
-          <Text style={[type.caption, { color: c.muted }]}>{shortDate(item.created_at)} · {durationLabel(item.duration_ms)}</Text>
-          <StatusBadge status={item.status} />
-        </View>
-        {!!item.folder_id && !!folderName(item.folder_id) && <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs }}>
-          <Icon name="folder" size={size.smallIcon} color={c.muted} /><Text style={[type.caption, { color: c.muted }]}>{folderName(item.folder_id)}</Text>
-        </View>}
-        {!!item.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }}>
-          {item.tags.map(tag => <Chip key={tag.id} label={tag.label} />)}
-        </View>}
-      </Pressable>
-      <FavoriteButton favorite={!!item.favorite} label={'Favorit · ' + item.title} testID={'meeting-fav-' + item.id} onPress={() => { void toggleFavorite(item); }} />
-    </View>} />
-    <FolderPicker visible={folderOpen} folders={folders} selected={activeFolder} allowAll title="Ordner"
-      onClose={() => setFolderOpen(false)} onSelect={setActiveFolder} onSelectAll={() => setActiveFolder(undefined)}
-      onCreate={createFolder} onRename={renameFolder} onDelete={deleteFolder} />
-  </>;
+  </View>;
 }

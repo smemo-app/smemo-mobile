@@ -24,19 +24,24 @@ const steps = [
   },
   { icon: 'clock', title: 'Aufnahme-Check' },
   {
+    icon: 'person', title: 'Stimmen wiedererkennen',
+    body: 'Wenn du weißt, wie viele Personen sprechen, wähle vor dem Hochladen die „Anzahl der Stimmen“. Im fertigen Gespräch kannst du unter „Stimmen zuordnen“ Vorschläge prüfen und Namen oder Rollen eintragen.',
+    hintIcon: 'shield', hint: 'Aktiviere „Stimme für künftige Gespräche merken“ nur mit Zustimmung der Person. Ohne diese Wahl bleibt deine Änderung im Gespräch.',
+  },
+  {
     icon: 'sparkle', title: 'Das Wichtigste nachlesen',
-    body: 'Öffne ein fertiges Gespräch. Unter „Stimmen zuordnen“ vergibst du Namen und Rollen. Im „Transkript“ kannst du nach Begriffen suchen. Für eine Zusammenfassung tippe auf „Neue Auswertung“.',
+    body: 'Öffne ein fertiges Gespräch. Im „Transkript“ kannst du nach Begriffen suchen. Für eine Zusammenfassung tippe auf „Neue Auswertung“.',
     hintIcon: 'text', hint: 'Lass dir zum Beispiel die wichtigsten Entscheidungen zusammenfassen.',
   },
   {
     icon: 'chat', title: 'Im Chat nachfragen',
-    body: 'Tippe im Gespräch auf „Im Chat fragen“. Über die Chatoptionen kannst du mit „Kontext wählen“ weitere Aufnahmen einbeziehen.',
+    body: 'Tippe im Gespräch auf „Im Chat fragen“. In einem leeren Chat kannst du mit „Aufnahmen wählen“ auch mehrere Gespräche einbeziehen.',
     hintIcon: 'clock', hint: 'Frage etwa „Wer übernimmt welche Aufgabe?“ Tippe auf eine angezeigte Quelle, um die Stelle im Transkript zu lesen.',
   },
   {
-    icon: 'starFilled', title: 'Schnell wiederfinden',
-    body: 'Markiere wichtige Gespräche und Chats mit dem Stern. Über „Favoriten“ in der Liste findest du sie wieder.',
-    hintIcon: 'tag', hint: 'Vergib Tags für Projekte oder Teams. Kombiniere sie in der Liste mit der Suche und den Favoriten.',
+    icon: 'folder', title: 'Gespräche ordnen',
+    body: 'Tippe auf „Auswählen“ und markiere die Gespräche, die du verschieben möchtest. Wähle dann einen Ordner aus oder erstelle einen neuen.',
+    hintIcon: 'tag', hint: 'Das Ordnersymbol oben öffnet die Zeit- und Ordnerfilter. Die Suche findet Titel, Tags und Ordner. Der Stern daneben zeigt deine Favoriten.',
   },
 ] as const;
 
@@ -85,7 +90,7 @@ export default function TutorialScreen() {
 
   const finish = () => finishFor('persistent');
 
-  return <Screen key={index} contentContainerStyle={{ flexGrow: 1 }}>
+  return <Screen key={index} contentContainerStyle={{ flexGrow: 1, gap: space.md, paddingTop: space.xs }}>
     <View style={{ gap: space.xs }}>
       <View style={{ minHeight: size.button, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={[type.subhead, { color: c.muted }]}>Schritt {index + 1} von {steps.length}</Text>
@@ -119,7 +124,7 @@ export default function TutorialScreen() {
       <Button title={last ? finishTitle : 'Weiter'} icon={last && replay ? 'check' : 'arrow'} testID={last ? 'tutorial-finish' : 'tutorial-next'}
         busy={busy} disabled={savingInterval} onPress={last ? finish : () => setIndex(index + 1)} />
       {index > 0 ? <Button title="Zurück" variant="ghost" testID="tutorial-back" disabled={blocked} onPress={() => setIndex(index - 1)} />
-        : <View style={{ height: size.button }} />}
+        : null}
     </View>
   </Screen>;
 }

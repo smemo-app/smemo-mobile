@@ -34,31 +34,34 @@ before(async () => {
       response.end(JSON.stringify({ default_provider: 'local', providers: [{ name: 'local', available: true, models: [{ id: 'llama3.2:3b', capabilities: ['text'], provider: 'local' }] }], capability_labels: { text: 'Text', vision: 'Bilder' } }));
     } else if (request.url === '/api/rag/sources') {
       response.end(JSON.stringify({ retrieval: false, mode: 'auto', sources: [{ id: 'meeting-1', title: 'Test', created_at: '', indexed: false }] }));
-    } else if (request.url === '/api/tags') {
-      response.end(JSON.stringify({ tags: [{ id: 't1', label: 'Wichtig' }] }));
     } else if (request.url === '/api/folders' && request.method === 'GET') {
-      response.end(JSON.stringify({ folders: [{ id: 'f1', name: 'Arbeit', parent_id: null }] }));
+      response.end(JSON.stringify({ folders: [{ id: 'f1', name: 'Team', parent_id: null }] }));
     } else if (request.url === '/api/folders' && request.method === 'POST') {
-      response.writeHead(201).end(JSON.stringify({ folder: { id: 'f2', name: JSON.parse(body).name, parent_id: null } }));
+      response.writeHead(201).end(JSON.stringify({ folder: { id: 'f2', ...JSON.parse(body) } }));
     } else if (request.url === '/api/folders/f1' && request.method === 'PATCH') {
       response.end(JSON.stringify({ folder: { id: 'f1', name: JSON.parse(body).name, parent_id: null } }));
     } else if (request.url === '/api/folders/f1' && request.method === 'DELETE') {
       response.writeHead(204).end();
     } else if (request.url === '/api/sessions/move' && request.method === 'POST') {
-      const payload = JSON.parse(body);
-      response.end(JSON.stringify({ moved: payload.ids.length, folder_id: payload.folder_id ?? null }));
+      const { ids, folder_id } = JSON.parse(body);
+      response.end(JSON.stringify({ moved: ids.length, folder_id }));
+    } else if (request.url === '/api/tags') {
+      response.end(JSON.stringify({ tags: [{ id: 't1', label: 'Wichtig' }] }));
     } else if (request.url === '/api/uploads' && request.method === 'POST') {
       response.writeHead(201).end(JSON.stringify({ upload_id: 'u1', session_id: 'meeting-1' }));
     } else if (request.url === '/api/uploads/u1' && request.method === 'GET') {
       response.end(JSON.stringify({ upload_id: 'u1', received: 0, size: 10, status: 'open' }));
     } else if (request.url === '/api/uploads/u1/finish' && request.method === 'POST') {
       response.end(JSON.stringify({ session: { id: 'meeting-1' }, segments: [], analyses: [] }));
-    } else if (request.url === '/api/sessions/s1/tags' && request.method === 'PUT') {
-      response.end(JSON.stringify({ tags: JSON.parse(body).tags }));
-    } else if (request.url === '/api/chats/chat-1/tags' && request.method === 'PUT') {
+    } else if (['/api/sessions/s1/tags', '/api/chats/c1/tags'].includes(request.url) && request.method === 'PUT') {
       response.end(JSON.stringify({ tags: JSON.parse(body).tags }));
     } else if (request.url.startsWith('/api/sessions?') && request.method === 'GET') {
       response.end(JSON.stringify({ sessions: [] }));
+    } else if (request.url === '/api/profiles') {
+      response.end(JSON.stringify({ profiles: [{ id: 'p1', name: 'Anna' }] }));
+    } else if (request.url === '/api/sessions/s1/speakers/c1' && request.method === 'PATCH') {
+      const input = JSON.parse(body);
+      response.end(JSON.stringify({ session: { id: 's1' }, clusters: [{ id: 'c1', profile_id: input.remember ? 'new' : input.profile_id ?? null }] }));
     } else if (request.url === '/api/sessions/s1' && request.method === 'PATCH') {
       response.end(JSON.stringify({ session: { id: 's1' }, segments: [], analyses: [] }));
     } else if (request.url === '/api/chats' && request.method === 'POST') {
@@ -247,22 +250,20 @@ test('rag sources and chat context use the expected contract', async () => {
   assert.deepEqual(JSON.parse(calls.at(-1).body), { context_session_ids: ['meeting-1'] });
 });
 
-test('colorless tags and favorites use the expected contract', async () => {
+test('tags and favorites use the expected contract', async () => {
   const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
   const tags = await api.tags();
   assert.equal(tags.tags[0].id, 't1');
-  assert.equal(tags.tags[0].label, 'Wichtig');
-  assert.equal('color' in tags.tags[0], false);
   assert.equal(calls.at(-1).path, '/api/tags');
 
-  await api.setSessionTags('s1', [{ label: 'Wichtig' }]);
+  await api.setSessionTags('s1', tags.tags);
   assert.equal(calls.at(-1).method, 'PUT');
   assert.equal(calls.at(-1).path, '/api/sessions/s1/tags');
   assert.deepEqual(JSON.parse(calls.at(-1).body), { tags: [{ label: 'Wichtig' }] });
 
-  await api.setChatTags('chat-1', [{ label: 'Wichtig' }]);
+  await api.setChatTags('c1', tags.tags);
   assert.equal(calls.at(-1).method, 'PUT');
-  assert.equal(calls.at(-1).path, '/api/chats/chat-1/tags');
+  assert.equal(calls.at(-1).path, '/api/chats/c1/tags');
   assert.deepEqual(JSON.parse(calls.at(-1).body), { tags: [{ label: 'Wichtig' }] });
 
   await api.sessions({ tag: 't1', favorite: true });
@@ -274,10 +275,52 @@ test('colorless tags and favorites use the expected contract', async () => {
   assert.deepEqual(JSON.parse(calls.at(-1).body), { favorite: true });
 });
 
+test('resumable upload uses the expected contract', async () => {
+  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
+  const created = await api.uploadStart({ filename: 'a.wav', size: 10 });
+  assert.equal(created.upload_id, 'u1');
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).path, '/api/uploads');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { filename: 'a.wav', size: 10 });
+
+  const status = await api.uploadStatus('u1');
+  assert.equal(status.status, 'open');
+  assert.equal(calls.at(-1).path, '/api/uploads/u1');
+
+  await api.uploadFinish('u1');
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).path, '/api/uploads/u1/finish');
+});
+
+test('folders support nested creation, batch moves and returning to root', async () => {
+  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
+  assert.deepEqual(await api.folders(), { folders: [{ id: 'f1', name: 'Team', parent_id: null }] });
+  for (const parent of ['f1', null]) {
+    const { folder } = await api.createFolder({ name: ' Projekt ', parent_id: parent });
+    assert.deepEqual(folder, { id: 'f2', name: 'Projekt', parent_id: parent });
+    const ids = ['s1', 's2'];
+    assert.deepEqual(await api.moveSessions(ids, parent), { moved: 2, folder_id: parent });
+    assert.deepEqual(JSON.parse(calls.at(-1).body), { ids, folder_id: parent });
+  }
+});
+
+test('speaker edits require explicit enrollment and never train on a selected profile', async () => {
+  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
+  const { profiles } = await api.profiles();
+  const update = async options => api.updateSpeaker('s1', 'c1', { label: 'Anna', ...options });
+  await update({});
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { label: 'Anna', remember: false });
+  const enrolled = await update({ remember: true });
+  assert.equal(enrolled.clusters[0].profile_id, 'new');
+  const linked = await update({ profile_id: profiles[0].id, remember: true });
+  assert.equal(linked.clusters[0].profile_id, 'p1');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { label: 'Anna', profile_id: 'p1', remember: false });
+});
+
 test('folders and moving sessions use the expected contract', async () => {
   const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
   const folders = await api.folders();
-  assert.equal(folders.folders[0].name, 'Arbeit');
+  assert.equal(folders.folders[0].name, 'Team');
   assert.equal(calls.at(-1).path, '/api/folders');
 
   await api.sessions({ folder: 'root' });
@@ -302,21 +345,4 @@ test('folders and moving sessions use the expected contract', async () => {
   assert.equal(calls.at(-1).method, 'POST');
   assert.equal(calls.at(-1).path, '/api/sessions/move');
   assert.deepEqual(JSON.parse(calls.at(-1).body), { ids: ['s1', 's2'], folder_id: 'f1' });
-});
-
-test('resumable upload uses the expected contract', async () => {
-  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
-  const created = await api.uploadStart({ filename: 'a.wav', size: 10 });
-  assert.equal(created.upload_id, 'u1');
-  assert.equal(calls.at(-1).method, 'POST');
-  assert.equal(calls.at(-1).path, '/api/uploads');
-  assert.deepEqual(JSON.parse(calls.at(-1).body), { filename: 'a.wav', size: 10 });
-
-  const status = await api.uploadStatus('u1');
-  assert.equal(status.status, 'open');
-  assert.equal(calls.at(-1).path, '/api/uploads/u1');
-
-  await api.uploadFinish('u1');
-  assert.equal(calls.at(-1).method, 'POST');
-  assert.equal(calls.at(-1).path, '/api/uploads/u1/finish');
 });

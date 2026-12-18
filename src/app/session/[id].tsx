@@ -1,3 +1,4 @@
+import { ChatTagEditor } from '@/components/chat-tag-editor';
 import { type ComponentRef, useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, type ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -130,18 +131,6 @@ export default function SessionScreen() {
     } catch (e) { setError(errorMessage(e)); }
     finally { setSavingTags(false); }
   }
-  function addTag() {
-    if (!detail) return;
-    const label = newTag.trim();
-    if (!label) return;
-    const list = (detail.tags || []).map(t => ({ label: t.label }));
-    if (!list.some(t => t.label.toLowerCase() === label.toLowerCase())) list.push({ label });
-    void saveSessionTags(list, true);
-  }
-  function removeTag(tagId: string) {
-    if (!detail) return;
-    void saveSessionTags((detail.tags || []).filter(t => t.id !== tagId).map(t => ({ label: t.label })));
-  }
   async function moveTo(folderId: string | null) {
     if (!detail) return;
     try {
@@ -158,9 +147,11 @@ export default function SessionScreen() {
     setFolders(list => list.map(folder => folder.id === data.folder.id ? data.folder : folder));
   }
   async function deleteFolder(folderId: string) {
+    const parent = folders.find(folder => folder.id === folderId)?.parent_id ?? null;
     await api.deleteFolder(folderId);
-    setFolders(list => list.filter(folder => folder.id !== folderId));
-    if (detail?.session.folder_id === folderId) setDetail(current => current ? { ...current, session: { ...current.session, folder_id: null } } : current);
+    setFolders(list => list.filter(folder => folder.id !== folderId).map(folder =>
+      folder.parent_id === folderId ? { ...folder, parent_id: parent } : folder));
+    if (detail?.session.folder_id === folderId) setDetail(current => current ? { ...current, session: { ...current.session, folder_id: parent } } : current);
   }
   async function saveTitle() {
     if (!detail) return;
@@ -198,7 +189,7 @@ export default function SessionScreen() {
           <FavoriteButton favorite={!!detail.session.favorite} onPress={toggleFav} testID="session-fav" />
         </View>
         {editingTitle ? <View style={{ gap: space.sm }}>
-          <Input label="Titel" value={titleDraft} onChangeText={setTitleDraft} autoFocus returnKeyType="done" onSubmitEditing={() => { void saveTitle(); }} editable={!busy} testID="session-title-input" />
+          <Input label="Titel" maxLength={200} value={titleDraft} onChangeText={setTitleDraft} autoFocus returnKeyType="done" onSubmitEditing={() => { void saveTitle(); }} editable={!busy} testID="session-title-input" />
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button title="Speichern" icon="check" onPress={() => { void saveTitle(); }} disabled={busy || !titleDraft.trim()} />
             <Button title="Abbrechen" variant="ghost" onPress={() => setEditingTitle(false)} disabled={busy} />
@@ -213,21 +204,13 @@ export default function SessionScreen() {
           {!!speakers.length && <Text style={[type.caption, { color: c.muted }]}>{speakers.length} {speakers.length === 1 ? 'Stimme' : 'Stimmen'}</Text>}
         </View>
         <Pressable testID="session-folder" accessibilityRole="button" accessibilityLabel="Ordner wählen" onPress={() => setFolderOpen(true)}
-          style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: space.xxs, paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: c.line }}>
+          style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: space.xxs, minHeight: size.touch, paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: c.line }}>
           <Icon name="folder" size={size.smallIcon} color={c.muted} />
           <Text style={[type.caption, { color: c.text }]}>{detail.session.folder_id ? (folders.find(folder => folder.id === detail.session.folder_id)?.name || 'Ordner') : 'Ohne Ordner'}</Text>
         </Pressable>
       </View>
       {editing && <View style={{ backgroundColor: c.surface, borderRadius: radius.lg, padding: space.sm, gap: space.xs }}>
-        {!!detail.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-          {detail.tags.map(tag => <Chip key={tag.id} label={tag.label} removable disabled={savingTags}
-            accessibilityLabel={'Tag ' + tag.label + ' entfernen'} onPress={() => removeTag(tag.id)} />)}
-        </View>}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-          <TextInput value={newTag} editable={!savingTags} onChangeText={setNewTag} onSubmitEditing={addTag} placeholder="Neuer Tag" placeholderTextColor={c.muted} accessibilityLabel="Neuer Tag" testID="tag-input"
-            style={[type.body, { color: c.text, minHeight: size.touch, paddingHorizontal: space.sm, flex: 1, backgroundColor: c.bg, borderRadius: radius.md }]} />
-          <IconButton icon="plus" label="Tag hinzufügen" testID="tag-add" disabled={savingTags || !newTag.trim()} onPress={addTag} />
-        </View>
+        <ChatTagEditor tags={detail.tags || []} value={newTag} onChangeText={setNewTag} disabled={savingTags} onSave={saveSessionTags} />
       </View>}
       {processing && <View style={{ backgroundColor: c.tint, padding: space.lg, gap: space.sm, borderRadius: radius.lg }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}><Icon name="wave" color={c.accent} /><Text style={[type.headline, { color: c.text, flex: 1 }]}>{detail.session.stage_message || 'Dein Gespräch wird verarbeitet'}</Text></View>

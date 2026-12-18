@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { space, type, usePalette } from '@/theme';
 
@@ -35,12 +36,14 @@ function parseBlocks(content: string) {
   return blocks;
 }
 
-function inline(text: string) {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
-    index % 2 ? <Text key={index} style={{ fontWeight: '700' }}>{part.slice(2, -2)}</Text> : part);
-}
-
-export function AnalysisContent({ content }: { content: string }) {
+export function AnalysisContent({ content, renderText }: { content: string; renderText?: (text: string) => ReactNode }) {
+  function inline(text: string) {
+    return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) => {
+      const value = index % 2 ? part.slice(2, -2) : part;
+      const rendered = renderText ? renderText(value) : value;
+      return index % 2 ? <Text key={index} style={{ fontWeight: '700' }}>{rendered}</Text> : rendered;
+    });
+  }
   const c = usePalette();
   const blocks = parseBlocks(content);
   return <View>{blocks.map((block, index) => {

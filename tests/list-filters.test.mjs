@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { availableTags, clearFilters, hasFilters, matchesMetadata } from '../src/lib/list-filters.ts';
 import { activeStatuses } from '../src/lib/types.ts';
 
-const tag = { id: '1', label: 'Team', color: '#123456' };
+const tag = { id: '1', label: 'Team' };
 const rows = [
   { favorite: true, tags: [tag], status: 'done' },
   { favorite: false, tags: [tag], status: 'completed' },

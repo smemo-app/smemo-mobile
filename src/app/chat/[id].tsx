@@ -1,15 +1,18 @@
+import { ChatTagEditor } from '@/components/chat-tag-editor';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { FlatList, Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
+import { AnswerSources, renderCitationText } from '@/components/answer-sources';
+import { groupSources } from '@/lib/chat-citations';
 import { AnalysisContent } from '@/components/analysis-content';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { retainSources, sourceTime } from '@/lib/transcript-position';
-import { Chip, FavoriteButton, EmptyState, ErrorNotice, IconButton, Loading } from '@/components/ui';
+import { retainSources } from '@/lib/transcript-position';
+import { Button, Chip, FavoriteButton, EmptyState, ErrorNotice, IconButton, Loading } from '@/components/ui';
 import { Icon } from '@/components/icon';
 import { useApi, useConnection } from '@/lib/connection';
-import { errorMessage, timestamp, type AudioFile, type Chat, type ChatAttachment, type ChatMessage, type ChatStreamEvent, type ModelInfo, type ProviderModels, type RagSource } from '@/lib/types';
+import { errorMessage, type AudioFile, type Chat, type ChatAttachment, type ChatMessage, type ChatStreamEvent, type ModelInfo, type ProviderModels, type RagSource } from '@/lib/types';
 import { radius, size, space, type, usePalette } from '@/theme';
 
 type Pending = { id: string; filename: string };
@@ -24,7 +27,9 @@ export default function ChatDetailScreen() {
   const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
   const follow = useRef(true);
-  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [panel, setPanel] = useState<'closed' | 'options' | 'context' | 'options-context'>('closed');
+  const optionsOpen = panel !== 'closed';
+  const pickerOpen = panel === 'context' || panel === 'options-context';
   const [saving, setSaving] = useState(false);
   const [chat, setChat] = useState<Chat | null>(null);
   const historyOwner = useRef({ api, id });
@@ -37,9 +42,8 @@ export default function ChatDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [ragSources, setRagSources] = useState<RagSource[]>([]);
+  const [ragSources, setRagSources] = useState<RagSource[] | null>(null);
   const [retrieval, setRetrieval] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [newTag, setNewTag] = useState('');
 
   useFocusEffect(useCallback(() => {
@@ -82,14 +86,18 @@ export default function ChatDetailScreen() {
 
   async function openPicker() {
     Keyboard.dismiss();
+    setPanel(optionsOpen ? 'options-context' : 'context');
+    setRagSources(null);
     setSaving(true);
     try {
       const data = await api.ragSources();
       setError('');
       setRagSources(data.sources);
       setRetrieval(data.retrieval);
-      setPickerOpen(true);
-    } catch (e) { setError(errorMessage(e)); }
+    } catch (e) {
+      setPanel(current => current === 'options-context' ? 'options' : current === 'context' ? 'closed' : current);
+      setError(errorMessage(e));
+    }
     finally { setSaving(false); }
   }
 
@@ -105,7 +113,6 @@ export default function ChatDetailScreen() {
   function clearContext() {
     if (!chat || !chat.context_session_ids.length) return;
     void updateChat({ context_session_ids: [] });
-    setPickerOpen(false);
   }
 
   async function saveChatTags(tags: { label: string }[], added = false) {
@@ -118,15 +125,6 @@ export default function ChatDetailScreen() {
       setChat(current => current ? { ...current, tags: data.tags } : current);
     } catch (e) { setError(errorMessage(e)); }
     finally { setSaving(false); }
-  }
-
-  function addChatTag() {
-    if (!chat) return;
-    const label = newTag.trim();
-    if (!label) return;
-    const list = (chat.tags || []).map(t => ({ label: t.label }));
-    if (!list.some(t => t.label.toLowerCase() === label.toLowerCase())) list.push({ label });
-    void saveChatTags(list, true);
   }
 
   function toggleSkill(key: string) {
@@ -154,11 +152,11 @@ export default function ChatDetailScreen() {
     const pendingItems = pending.slice();
     if (!content && !pendingItems.length) return;
     follow.current = true;
-    setOptionsOpen(false);
+    setPanel('closed');
     setSending(true);
     setError('');
 
-    // Optimistisch: eigene Nachricht sofort, Antwort als „denkt nach …“.
+    // Optimistisch: eigene Nachricht sofort, Antwort als „Antwort wird erstellt …“.
     const stamp = Date.now();
     const optimistic: ChatMessage = {
       id: `pending-user-${stamp}`, role: 'user', content, reasoning: '', provider: chat.provider,
@@ -239,7 +237,7 @@ export default function ChatDetailScreen() {
       behavior={process.env.EXPO_OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={headerHeight}>
       {chat && <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, gap: space.xs }}>
         <Pressable accessibilityRole="button" testID="chat-options" accessibilityLabel="Chatoptionen" accessibilityState={{ expanded: optionsOpen }}
-          onPress={() => { Keyboard.dismiss(); setOptionsOpen(value => !value); setPickerOpen(false); }}
+          onPress={() => { Keyboard.dismiss(); setPanel(optionsOpen ? 'closed' : 'options'); }}
           style={{ flex: 1, minHeight: size.touch, flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
           <Icon name="settings" size={size.smallIcon} color={c.accent} />
           <Text numberOfLines={1} style={[type.subhead, { color: c.text, flexShrink: 1 }]}>{chat.model || 'Chatoptionen'}</Text>
@@ -253,11 +251,11 @@ export default function ChatDetailScreen() {
         {pickerOpen ? <>
           <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md }}>
             <Text style={[type.headline, { flex: 1, color: c.text }]}>Kontext · {contextCount}</Text>
-            <Chip label="Fertig" accessibilityLabel="Auswahl schließen" onPress={() => setPickerOpen(false)} />
+            <Chip label="Fertig" accessibilityLabel="Auswahl schließen" onPress={() => setPanel(panel === 'options-context' ? 'options' : 'closed')} />
           </View>
-          <FlatList data={ragSources} keyExtractor={item => item.id} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.sm }}
-            ListHeaderComponent={!retrieval ? <Text style={[type.caption, { color: c.muted }]}>Volltext-Kontext aktiv</Text> : undefined}
-            ListEmptyComponent={<Text style={[type.subhead, { color: c.muted }]}>Keine Aufnahmen verfügbar.</Text>}
+          <FlatList data={ragSources ?? []} keyExtractor={item => item.id} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.sm }}
+            ListHeaderComponent={ragSources && !retrieval ? <Text style={[type.caption, { color: c.muted }]}>Volltext-Kontext aktiv</Text> : undefined}
+            ListEmptyComponent={ragSources ? <Text style={[type.subhead, { color: c.muted }]}>Keine Aufnahmen verfügbar.</Text> : <Loading label="Aufnahmen werden geladen …" />}
             renderItem={({ item }) => {
               const active = chat.context_session_ids.includes(item.id);
               return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} testID={'context-' + item.id}
@@ -289,16 +287,7 @@ export default function ChatDetailScreen() {
             </ScrollView>
           </>}
           <Text style={[type.caption, { color: c.muted }]}>Tags</Text>
-          {!!chat.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-            {chat.tags.map(tag => <Chip key={tag.id} label={tag.label} removable disabled={locked}
-              onPress={() => void saveChatTags(chat.tags.filter(t => t.id !== tag.id).map(({ label }) => ({ label })))} />)}
-          </View>}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-            <TextInput value={newTag} onChangeText={setNewTag} editable={!locked} onSubmitEditing={addChatTag}
-              placeholder="Neuer Tag" placeholderTextColor={c.muted} accessibilityLabel="Neuer Tag"
-              style={[type.body, { flex: 1, color: c.text, minHeight: size.touch, paddingHorizontal: space.sm, backgroundColor: c.bg, borderRadius: radius.md }]} />
-            <IconButton label="Tag hinzufügen" icon="plus" disabled={locked || !newTag.trim()} onPress={addChatTag} />
-          </View>
+          <ChatTagEditor tags={chat.tags || []} value={newTag} onChangeText={setNewTag} disabled={locked} onSave={saveChatTags} />
         </ScrollView>}
       </View>}
       <ErrorNotice message={error} />
@@ -308,8 +297,11 @@ export default function ChatDetailScreen() {
         onScrollBeginDrag={() => { follow.current = false; }}
         onEndReached={() => { follow.current = true; }} onEndReachedThreshold={0.1}
         keyExtractor={item => item.id} testID="chat-messages"
-        ListEmptyComponent={!error ? <EmptyState title="Neuer Chat" message="Schreibe eine Nachricht oder wähle in den Chatoptionen eine Aufnahme als Kontext." icon="chat" /> : undefined}
-        renderItem={({ item }) => <MessageBubble message={item} />} />
+        ListEmptyComponent={!error && chat && !optionsOpen ? <EmptyState title="Was möchtest du wissen?" icon="chat"
+          message={contextCount ? (contextCount === 1 ? 'Eine Aufnahme ist ausgewählt.' : contextCount + ' Aufnahmen sind ausgewählt.') : 'Schreib eine Nachricht oder stelle eine Frage zu deinen Aufnahmen.'}>
+          <Button title={contextCount ? 'Auswahl ändern' : 'Aufnahmen wählen'} icon="wave" testID="chat-empty-context" disabled={locked} onPress={openPicker} />
+        </EmptyState> : undefined}
+        renderItem={({ item }) => <MessageBubble message={item} onResize={() => { follow.current = false; }} />} />
 
       <View style={{ borderTopWidth: 0.5, borderColor: c.line, padding: space.xs, paddingBottom: Math.max(space.xs, insets.bottom), gap: space.xs, backgroundColor: c.surface }}>
         {pending.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.xs }}>
@@ -319,7 +311,7 @@ export default function ChatDetailScreen() {
 
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
           <View style={{ flex: 1, backgroundColor: c.bg, borderRadius: radius.lg, borderWidth: 1, borderColor: c.line }}>
-            <TextInput value={input} onFocus={() => setOptionsOpen(false)} onChangeText={setInput} multiline accessibilityLabel="Nachricht" testID="chat-input" placeholder="Nachricht schreiben …" placeholderTextColor={c.muted}
+            <TextInput value={input} onFocus={() => setPanel('closed')} onChangeText={setInput} multiline accessibilityLabel="Nachricht" testID="chat-input" placeholder="Nachricht schreiben …" placeholderTextColor={c.muted}
               style={[type.body, { color: c.text, maxHeight: 104, minHeight: size.touch, padding: space.sm }]} />
           </View>
           {vision && <IconButton label="Bild anhängen" icon="paperclip" onPress={() => { void pickAttachment(); }} disabled={locked} testID="chat-attach" />}
@@ -333,39 +325,28 @@ export default function ChatDetailScreen() {
   </>;
 }
 
-function MessageBubble({ message }: { message: ChatMessage }) {
+function MessageBubble({ message, onResize }: { message: ChatMessage; onResize: () => void }) {
   const c = usePalette();
   const isUser = message.role === 'user';
   const failed = message.status === 'failed';
   const streaming = message.status === 'streaming';
-  return <View style={{ alignSelf: isUser ? 'flex-end' : 'flex-start', maxWidth: '86%', gap: space.xs }}>
-    <View style={{ padding: space.md, borderRadius: radius.lg, borderWidth: 1, borderColor: isUser ? c.accent : c.line, backgroundColor: isUser ? c.tint : c.surface }}>
+  const sources = useMemo(() => !isUser && !streaming && !failed && message.sources?.length
+    ? groupSources(message.content, message.sources) : null, [isUser, streaming, failed, message.content, message.sources]);
+  return <View style={{ alignSelf: isUser ? 'flex-end' : 'stretch', maxWidth: isUser ? '86%' : '100%', gap: space.xs }}>
+    <View style={{ paddingHorizontal: isUser ? space.md : 0, paddingVertical: isUser ? space.sm : 0, borderRadius: radius.lg, backgroundColor: isUser ? c.tint : 'transparent' }}>
       {isUser
         ? <Text selectable style={[type.body, { color: c.text }]}>{message.content}</Text>
         : failed
-          ? <Text style={[type.body, { color: c.danger }]}>⚠️ {message.error || 'Antwort fehlgeschlagen.'}</Text>
+          ? <Text style={[type.body, { color: c.danger }]}>{message.error || 'Antwort fehlgeschlagen.'}</Text>
           : streaming
             ? (message.content
               ? <Text selectable style={[type.body, { color: c.text }]}>{message.content}</Text>
-              : <Text style={[type.body, { color: c.muted, fontStyle: 'italic' }]}>denkt nach …</Text>)
-            : <AnalysisContent content={message.content} />}
+              : <Text style={[type.body, { color: c.muted, fontStyle: 'italic' }]}>Antwort wird erstellt …</Text>)
+            : <AnalysisContent content={message.content} renderText={sources?.links.size
+              ? text => renderCitationText(text, sources.links, c.audio) : undefined} />}
     </View>
     {message.attachments.map(attachment => <AttachmentView key={attachment.id} attachment={attachment} />)}
-    {!isUser && message.sources && message.sources.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-      {message.sources.map((source, index) => {
-        const ms = sourceTime(source.start_ms);
-        const params = { id: source.session_id, ...(ms === undefined ? {} : { start_ms: String(ms) }) };
-        const time = ms === undefined ? '' : timestamp(ms);
-        const title = source.title || 'Aufnahme';
-        return <Pressable key={source.session_id + '-' + ms + '-' + index} accessibilityRole="link" accessibilityLabel={('Quelle ' + title + ' ' + time).trim()}
-          onPress={() => router.push({ pathname: '/session/[id]', params })}
-          style={{ minHeight: size.touch, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.sm, borderRadius: radius.lg, backgroundColor: c.inset }}>
-          <Icon name="wave" size={size.smallIcon} color={c.accent} />
-          <Text numberOfLines={1} style={[type.caption, { color: c.text, flexShrink: 1 }]}>{title}</Text>
-          {!!time && <Text style={[type.caption, { color: c.accent, fontVariant: ['tabular-nums'] }]}>{time}</Text>}
-        </Pressable>;
-      })}
-    </View>}
+    {sources && <AnswerSources groups={sources} onResize={onResize} />}
     {!isUser && !!message.model && <Text style={[type.caption, { color: c.muted }]}>{message.model}</Text>}
   </View>;
 }

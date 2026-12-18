@@ -3,7 +3,7 @@ import { radius, size, space } from '@/theme';
 
 export function SmemoLogo({ variant }: { variant: 'header' | 'login' | 'tutorial' }) {
   const compact = variant !== 'tutorial';
-  const edge = variant === 'login' ? space.section : space.huge;
+  const edge = variant === 'login' ? size.touch : space.huge;
   return <Image
     source={compact ? require('../../assets/smemo-mark.png') : require('../../assets/splash-icon.png')}
     accessible={false}
