@@ -1,4 +1,7 @@
-export type Connection = { url: string; token: string };
+export type Connection = { url: string; username?: string; sessionToken?: string; csrfToken?: string };
+export type LoginCredentials = { username: string; password: string; totp?: string };
+
+export type Folder = { id: string; name: string; parent_id?: string | null };
 
 export type Session = {
   id: string;
@@ -9,6 +12,9 @@ export type Session = {
   progress: number;
   stage_message: string;
   error: string;
+  favorite?: boolean;
+  folder_id?: string | null;
+  tags?: Tag[];
 };
 
 export type Segment = {
@@ -17,6 +23,7 @@ export type Segment = {
   end_ms: number;
   text: string;
   speaker_label: string;
+  speaker_key?: string;
 };
 
 export type Analysis = {
@@ -27,14 +34,110 @@ export type Analysis = {
   error: string;
 };
 
+export type RecordingPause = {
+  started_at: string;
+  ended_at: string;
+  audio_position_ms: number;
+  duration_ms: number;
+};
+
+export type SpeakerCluster = {
+  id: string;
+  cluster_key: string;
+  label: string;
+  role?: string | null;
+  profile_id?: string | null;
+};
+
+export type VoiceProfile = { id: string; name: string };
+
 export type SessionDetail = {
+  clusters?: SpeakerCluster[];
+  recording_pauses?: RecordingPause[];
   session: Session;
   segments: Segment[];
   analyses: Analysis[];
+  tags?: Tag[];
 };
 
 export type Prompt = { key: string; title: string; description: string };
 export type AudioFile = { uri: string; name: string; mimeType: string; size?: number };
+
+export type Chat = {
+  id: string;
+  title: string;
+  provider: string;
+  model: string;
+  skills: string[];
+  context_session_ids: string[];
+  favorite: boolean;
+  tags: Tag[];
+  message_count: number;
+  preview: string;
+  created_at: string;
+  updated_at: string;
+};
+export type ChatAttachment = {
+  id: string;
+  kind: string;
+  mime_type: string;
+  filename: string;
+  size_bytes: number;
+  url: string;
+};
+export type ChatMessage = {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  reasoning: string;
+  provider: string;
+  model: string;
+  status: string;
+  error: string;
+  attachments: ChatAttachment[];
+  sources?: ChatSource[];
+  created_at: string;
+};
+export type ChatDetail = { chat: Chat; messages: ChatMessage[] };
+export type ModelInfo = {
+  id: string;
+  strength: string;
+  note: string;
+  capabilities: string[];
+  installed: boolean;
+  provider: string;
+};
+export type ProviderModels = {
+  name: string;
+  type: string;
+  url: string;
+  default_model: string;
+  available: boolean;
+  detail: string;
+  models: ModelInfo[];
+};
+export type ChatModels = {
+  default_provider: string;
+  providers: ProviderModels[];
+  capability_labels: Record<string, string>;
+};
+export type ChatSkill = { key: string; title: string; description: string; source: string };
+export type Tag = { id: string; label: string };
+export type ChatSource = {
+  session_id: string;
+  title: string;
+  start_ms: number;
+  speaker: string;
+  text: string;
+};
+export type RagSource = { id: string; title: string; created_at: string; indexed: boolean; folder_id?: string | null };
+export type ChatStreamEvent =
+  | { type: 'user'; message: ChatMessage }
+  | { type: 'thinking'; delta: string }
+  | { type: 'content'; delta: string }
+  | { type: 'done'; chat: Chat; message: ChatMessage; sources?: ChatSource[] }
+  | { type: 'error'; error: string; message: ChatMessage | null };
+
 
 export const activeStatuses = new Set(['queued', 'preparing', 'transcribing', 'diarizing', 'analyzing']);
 export const statusLabels: Record<string, string> = {

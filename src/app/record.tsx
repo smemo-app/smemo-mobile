@@ -1,26 +1,34 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Pressable, Text, View } from 'react-native';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Alert, AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { router, usePreventRemove } from 'expo-router';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
-import { File, Paths } from 'expo-file-system';
+import { File, FileMode, Paths } from 'expo-file-system';
 import { Host, Picker } from '@expo/ui';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { Button, ErrorNotice, Input, Loading, Screen } from '@/components/ui';
 import { DraftPlayer } from '@/components/draft-player';
 import { Icon } from '@/components/icon';
 import { useApi, useConnection } from '@/lib/connection';
-import { errorMessage, timestamp, type AudioFile } from '@/lib/types';
+import { errorMessage, timestamp, type AudioFile, type RecordingPause } from '@/lib/types';
+import { uploadPercent } from '@/lib/upload-progress';
+import { useRecordingCheck } from '@/lib/recording-check-preferences';
+import { beginRecordingCheck, recordingCheckStatus, confirmRecordingCheck, beginRecordingPause,
+  finishRecordingPause, type RecordingCheck, type OpenRecordingPause } from '@/lib/recording-check';
 import { motion, radius, size, space, type, usePalette } from '@/theme';
 
-type Draft = AudioFile & { title: string; language: string; durationMs?: number };
+type Draft = AudioFile & { title: string; language: string; durationMs?: number; recordingPauses?: RecordingPause[] };
+type NativeFinish = { url: string | null; hasError: boolean; error: string | null };
 const languages = [{ value: '', label: 'Automatisch erkennen' }, { value: 'de', label: 'Deutsch' }, { value: 'gsw', label: 'Schweizerdeutsch' }, { value: 'en', label: 'Englisch' }];
 const draftFile = () => new File(Paths.document, 'smemo-draft.json');
+const uploadStateFile = () => new File(Paths.document, 'smemo-upload.json');
 function saveDraft(value: Draft) {
   const file = draftFile();
-  if (!file.exists) file.create();
-  file.write(JSON.stringify(value));
+  const pending = new File(Paths.document, 'smemo-draft.pending.json');
+  if (pending.exists) pending.delete();
+  pending.create(); pending.writeSync(JSON.stringify(value));
+  pending.moveSync(file, { overwrite: true });
 }
 const emptyLevels = () => Array.from({ length: 32 }, () => 0);
 
@@ -29,25 +37,56 @@ export default function RecordScreen() {
   const reduced = useReducedMotion();
   const api = useApi();
   const { configured } = useConnection();
+  const checkPreferences = useRecordingCheck();
   const [title, setTitle] = useState('');
   const [language, setLanguage] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [upload, setUpload] = useState<number | 'preparing' | null>(null);
   const [draftReady, setDraftReady] = useState(false);
+  const [draftSaved, setDraftSaved] = useState(true);
+  const [capturing, setCapturing] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [pauseAge, setPauseAge] = useState(0);
+  const [pauses, setPauses] = useState<RecordingPause[]>([]);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [notice, setNotice] = useState('');
   const [levels, setLevels] = useState(emptyLevels);
+  const sessionActive = useRef(false);
+  const openPause = useRef<OpenRecordingPause | null>(null);
+  const completedPauses = useRef<RecordingPause[]>([]);
+  const check = useRef<RecordingCheck | null>(null);
+  const checkHeading = useRef<ComponentRef<typeof Text>>(null);
+  const announced = useRef(new Set<number>());
   const operating = useRef(false);
+  const stopCompletion = useRef<((result: NativeFinish) => void) | null>(null);
   const metadata = useRef({ title, language, durationMs: 0 });
+  const finalizePause = useCallback(() => {
+    if (!openPause.current) return;
+    completedPauses.current.push(finishRecordingPause(openPause.current, performance.now()));
+    openPause.current = null; setPauses([...completedPauses.current]);
+  }, []);
   const preserve = useCallback((uri: string) => {
     if (process.env.EXPO_OS === 'web') return;
-    const next: Draft = { uri, name: 'aufnahme.m4a', mimeType: 'audio/mp4', ...metadata.current };
-    setDraft(next); saveDraft(next);
+    const recordingPauses = [...completedPauses.current];
+    if (openPause.current) recordingPauses.push(finishRecordingPause(openPause.current, performance.now()));
+    const next: Draft = { uri, name: 'aufnahme.m4a', mimeType: 'audio/mp4', ...metadata.current, recordingPauses };
+    setDraft(next); setDraftSaved(false);
+    saveDraft(next); setDraftSaved(true);
   }, []);
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, directory: 'document', isMeteringEnabled: true }, status => {
     if (status.hasError) setError(status.error || 'Die Aufnahme wurde unterbrochen.');
-    if (status.isFinished && status.url) {
-      try { preserve(status.url); } catch (e) { setError(errorMessage(e)); }
+    if (status.isFinished) {
+      if (stopCompletion.current) { stopCompletion.current(status); return; }
+      if (!sessionActive.current) return;
+      sessionActive.current = false; check.current = null;
+      setCapturing(false); setPaused(false); setCountdown(null);
+      finalizePause();
+      if (status.url && !status.hasError) {
+        try { preserve(status.url); } catch (e) { setError(errorMessage(e)); }
+      } else setError(status.error || 'Die Aufnahme wurde vom System beendet. Eine gesicherte Audiodatei ist nicht verfügbar.');
+      void setAudioModeAsync({ allowsRecording: false }).catch(e => setError(previous => previous || errorMessage(e)));
     }
   });
   const state = useAudioRecorderState(recorder, 150);
@@ -60,7 +99,11 @@ export default function RecordScreen() {
     }, 150);
     return () => clearInterval(timer);
   }, [recorder, state.isRecording]);
-  usePreventRemove(state.isRecording || busy, () => {
+  usePreventRemove(capturing || busy, () => {
+    if (upload !== null) {
+      Alert.alert('Upload läuft', 'Bitte warte, bis der Upload abgeschlossen ist.');
+      return;
+    }
     Alert.alert('Deine Aufnahme läuft', 'Stoppe zuerst die Aufnahme oder warte, bis der laufende Vorgang abgeschlossen ist.');
   });
   useEffect(() => {
@@ -71,6 +114,7 @@ export default function RecordScreen() {
           const saved = JSON.parse(await draftFile().text()) as Draft;
           if (active && saved.uri && new File(saved.uri).exists) {
             setDraft(saved); setTitle(saved.title || ''); setLanguage(saved.language || '');
+            setPauses(saved.recordingPauses || []); setDraftSaved(true);
           }
         }
       } catch { if (active) setError('Der Aufnahme-Entwurf konnte nicht geladen werden.'); }
@@ -81,58 +125,186 @@ export default function RecordScreen() {
   function updateTitle(value: string) {
     setTitle(value); metadata.current.title = value;
     if (draft) {
-      try { saveDraft({ ...draft, title: value, language }); } catch (e) { setError(errorMessage(e)); }
+      const next = { ...draft, title: value, language }; setDraft(next);
+      try { saveDraft(next); setDraftSaved(true); } catch (e) { setDraftSaved(false); setError(errorMessage(e)); }
     }
   }
   function updateLanguage(value: string) {
     setLanguage(value); metadata.current.language = value;
     if (draft) {
-      try { saveDraft({ ...draft, title, language: value }); } catch (e) { setError(errorMessage(e)); }
+      const next = { ...draft, title, language: value }; setDraft(next);
+      try { saveDraft(next); setDraftSaved(true); } catch (e) { setDraftSaved(false); setError(errorMessage(e)); }
     }
   }
 
-  const stop = useCallback(async () => {
-    if (operating.current) return;
+  const stop = useCallback(async (reason: 'manual' | 'check' = 'manual') => {
+    if (operating.current || !sessionActive.current) return;
     operating.current = true; setBusy(true);
+    const previousCheck = check.current;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const finished = new Promise<NativeFinish>(resolve => { stopCompletion.current = resolve; });
+    check.current = null; setCountdown(null);
     try {
       await recorder.stop();
-      if (recorder.uri) preserve(recorder.uri);
-      await setAudioModeAsync({ allowsRecording: false });
+      // Android can resolve stop() after a native failure. Its completion event
+      // is authoritative; an old recorder.uri must never count as success.
+      const result = await Promise.race([finished, new Promise<NativeFinish>(resolve => {
+        timeout = setTimeout(() => resolve({ url: null, hasError: true, error: 'Der Abschluss der Audiodatei wurde nicht bestätigt.' }), 5000);
+      })]);
+      sessionActive.current = false; setCapturing(false); setPaused(false);
+      finalizePause();
+      if (result.hasError || !result.url) throw new Error(result.error || 'Die Aufnahme wurde beendet, aber es ist keine Audiodatei verfügbar.');
+      preserve(result.url);
+      if (reason === 'check') setNotice('Aufnahme automatisch beendet. Dein Entwurf ist auf diesem Gerät gespeichert.');
       if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (e) { setError(errorMessage(e)); }
-    finally { operating.current = false; setBusy(false); }
-  }, [recorder, preserve]);
+    } catch (e) {
+      if (recorder.getStatus().canRecord && (recorder.isRecording || openPause.current)) check.current = previousCheck;
+      else { sessionActive.current = false; setCapturing(false); setPaused(false); }
+      setError('Aufnahme prüfen: ' + errorMessage(e));
+    }
+    finally {
+      if (timeout) clearTimeout(timeout);
+      stopCompletion.current = null;
+      if (!sessionActive.current) {
+        try { await setAudioModeAsync({ allowsRecording: false }); }
+        catch (e) { setError(previous => previous || errorMessage(e)); }
+      }
+      operating.current = false; setBusy(false);
+    }
+  }, [recorder, preserve, finalizePause]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', next => {
-      if (next !== 'active' && recorder.isRecording) void stop();
+      if (next !== 'active' && sessionActive.current) void stop();
     });
     return () => subscription.remove();
   }, [recorder, stop]);
 
+  useEffect(() => {
+    if (!capturing) return;
+    function tick() {
+      if (openPause.current) {
+        setPauseAge(Math.max(0, performance.now() - openPause.current.startedAt));
+        return;
+      }
+      if (!check.current) return;
+      const status = recordingCheckStatus(check.current, performance.now());
+      setCountdown(status.phase === 'waiting' ? null : status.seconds);
+      if (status.phase === 'expired') void stop('check');
+    }
+    tick();
+    const timer = setInterval(tick, 250);
+    return () => clearInterval(timer);
+  }, [capturing, stop]);
+
+  useEffect(() => {
+    if (countdown === null) { announced.current.clear(); return; }
+    if ((countdown === 30 || countdown === 10) && !announced.current.has(countdown)) {
+      announced.current.add(countdown);
+      AccessibilityInfo.announceForAccessibility('Ohne Bestätigung stoppt die Aufnahme in ' + countdown + ' Sekunden.');
+    }
+  }, [countdown]);
+
+  function confirmPresence() {
+    if (operating.current || !check.current) return;
+    const next = confirmRecordingCheck(check.current, performance.now());
+    if (!next) { void stop('check'); return; }
+    check.current = next; setCountdown(null);
+  }
+
+  function pauseRecording() {
+    if (operating.current || !sessionActive.current || openPause.current) return;
+    if (check.current && recordingCheckStatus(check.current, performance.now()).phase === 'expired') { void stop('check'); return; }
+    if (completedPauses.current.length >= 1000) { setError('Das Aufnahmeprotokoll ist voll. Bitte beende diese Aufnahme und starte eine neue.'); return; }
+    try {
+      const position = recorder.getStatus().durationMillis;
+      recorder.pause();
+      openPause.current = beginRecordingPause(position, performance.now(), Date.now());
+      check.current = null; setCountdown(null); setPaused(true); setPauseAge(0); setLevels(emptyLevels());
+    } catch (e) { setError(errorMessage(e)); }
+  }
+
+  function resumeRecording() {
+    if (operating.current || !sessionActive.current || !openPause.current) return;
+    try {
+      recorder.record();
+      const entry = finishRecordingPause(openPause.current, performance.now());
+      completedPauses.current.push(entry); setPauses([...completedPauses.current]);
+      openPause.current = null; setPaused(false); setPauseAge(0);
+      check.current = beginRecordingCheck(performance.now(), checkPreferences.intervalMinutes);
+      setError('');
+    } catch (e) { setError(errorMessage(e)); }
+  }
+
   async function start() {
-    if (operating.current) return;
+    if (operating.current || !checkPreferences.ready || sessionActive.current) return;
     operating.current = true; setBusy(true); setError('');
     try {
       const permission = await AudioModule.requestRecordingPermissionsAsync();
       if (!permission.granted) throw new Error('Bitte erlaube den Mikrofonzugriff in den Geräteeinstellungen und versuche es erneut.');
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
+      if (AppState.currentState !== 'active') throw new Error('Öffne Smemo im Vordergrund, um die Aufnahme zu starten.');
       setLevels(emptyLevels());
+      completedPauses.current = []; openPause.current = null; setPauses([]); setNotice('');
       recorder.record();
+      sessionActive.current = true; setCapturing(true); setPaused(false);
+      check.current = beginRecordingCheck(performance.now(), checkPreferences.intervalMinutes);
       if (process.env.EXPO_OS === 'ios') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (e) { setError(errorMessage(e)); }
+    } catch (e) {
+      if (!sessionActive.current) {
+        try { if (recorder.getStatus().canRecord) await recorder.stop(); } catch { /* The native recorder releases its failed preparation. */ }
+        try { await setAudioModeAsync({ allowsRecording: false }); } catch { /* Report the initiating failure. */ }
+      }
+      setError(errorMessage(e));
+    }
     finally { operating.current = false; setBusy(false); }
   }
-  async function upload() {
+  async function uploadRecording() {
     if (!draft || operating.current) return;
-    operating.current = true; setBusy(true); setUploading(true); setError('');
+    operating.current = true; setBusy(true); setUpload('preparing'); setError('');
     try {
-      const result = await api.upload(draft, title, language);
+      const source = new File(draft.uri);
+      const size = source.size;
+      if (!size) throw new Error('Die Audiodatei ist leer oder nicht lesbar.');
+      const stateFile = uploadStateFile();
+      let uploadId = '';
+      let offset = 0;
+      // Resume: gespeicherten Zustand prüfen (gleiche Datei/Größe).
+      if (stateFile.exists) {
+        try {
+          const saved = JSON.parse(await stateFile.text()) as { upload_id: string; filename: string; size: number; uri?: string };
+          if (saved.filename === draft.name && Number(saved.size) === size && (!saved.uri || saved.uri === draft.uri)) {
+            const status = await api.uploadStatus(saved.upload_id);
+            if (status.status === 'open' && status.size === size) { uploadId = saved.upload_id; offset = status.received; }
+          }
+        } catch { /* neu starten */ }
+      }
+      if (!uploadId) {
+        const created = await api.uploadStart({ filename: draft.name, size, title: title.trim(), language, speakers: 0, recording_pauses: draft.recordingPauses || [] });
+        uploadId = created.upload_id;
+        try { if (stateFile.exists) stateFile.delete(); stateFile.create(); } catch { /* optional */ }
+        try { await stateFile.write(JSON.stringify({ upload_id: uploadId, filename: draft.name, size, uri: draft.uri })); } catch { /* optional */ }
+      }
+      setUpload(uploadPercent(offset, size));
+      const CHUNK = 4 * 1024 * 1024;
+      const handle = source.open(FileMode.ReadOnly);
+      try {
+        handle.offset = offset;
+        while (offset < size) {
+          const bytes = await handle.readBytes(Math.min(CHUNK, size - offset));
+          if (!bytes.length) throw new Error('Die Audiodatei konnte nicht vollständig gelesen werden.');
+          const { received } = await api.uploadChunk(uploadId, offset, bytes);
+          setUpload(uploadPercent(received, size, offset + bytes.length));
+          offset = received;
+        }
+      } finally { handle.close(); }
+      const result = await api.uploadFinish(uploadId);
+      try { if (stateFile.exists) stateFile.delete(); } catch { /* egal */ }
       try { if (draftFile().exists) draftFile().delete(); } catch { /* Server already accepted the audio. */ }
       setDraft(null); setBusy(false);
       setTimeout(() => router.replace({ pathname: '/session/[id]', params: { id: result.session.id } }), 0);
     } catch (e) { setError(errorMessage(e)); }
-    finally { operating.current = false; setBusy(false); setUploading(false); }
+    finally { operating.current = false; setBusy(false); setUpload(null); }
   }
   async function pickAudio() {
     if (operating.current) return;
@@ -143,9 +315,10 @@ export default function RecordScreen() {
       const file = picked.assets[0];
       const extension = file.name.split('.').pop()?.toLowerCase() || 'm4a';
       const destination = new File(Paths.document, 'smemo-import-' + Date.now() + '.' + extension.replace(/[^a-z0-9]/g, ''));
-      new File(file.uri).copy(destination);
-      const next: Draft = { uri: destination.uri, name: file.name, mimeType: file.mimeType || 'application/octet-stream', size: file.size, title, language };
+      await new File(file.uri).copy(destination);
+      const next: Draft = { uri: destination.uri, name: file.name, mimeType: file.mimeType || 'application/octet-stream', size: file.size, title, language, recordingPauses: [] };
       saveDraft(next); setDraft(next);
+      setDraftSaved(true); setPauses([]); setNotice('');
     } catch (e) { setError(errorMessage(e)); }
     finally { operating.current = false; setBusy(false); }
   }
@@ -156,47 +329,85 @@ export default function RecordScreen() {
         try {
           if (draft && new File(draft.uri).exists) new File(draft.uri).delete();
           if (draftFile().exists) draftFile().delete();
-          setDraft(null); setLevels(emptyLevels()); setError('');
+          try { if (uploadStateFile().exists) uploadStateFile().delete(); } catch { /* Draft is already discarded. */ }
+          setDraft(null); setLevels(emptyLevels()); setError(''); setNotice(''); setPauses([]);
         } catch (e) { setError(errorMessage(e)); }
       } },
     ]);
   }
   if (process.env.EXPO_OS === 'web') return <Screen><Text style={[type.title, { color: c.text }]}>Nimm dein Smartphone zur Hand.</Text><Text style={[type.body, { color: c.muted }]}>Aufnahme und Audio-Import sind in der iOS- und Android-App verfügbar.</Text></Screen>;
-  return <Screen>
-    <View style={{ gap: space.xs }}><Text style={[type.heading, { color: c.text }]}>{draft ? 'Gut festgehalten.' : state.isRecording ? 'Ganz bei deinem Gespräch.' : 'Dein nächstes gutes Gespräch.'}</Text><Text style={[type.subhead, { color: c.muted }]}>{draft ? 'Hör kurz rein. Den Rest übernimmt dein Server.' : state.isRecording ? 'Deine Aufnahme bleibt auf deinem Gerät.' : 'Ein Tippen genügt. Bleib ganz im Moment.'}</Text></View>
+  return <><Screen accessibilityElementsHidden={countdown !== null} importantForAccessibility={countdown !== null ? 'no-hide-descendants' : 'auto'}>
+    <View style={{ gap: space.xs }}><Text style={[type.heading, { color: c.text }]}>{draft ? 'Gut festgehalten.' : paused ? 'Zeit für eine Pause.' : capturing ? 'Ganz bei deinem Gespräch.' : 'Dein nächstes gutes Gespräch.'}</Text><Text style={[type.subhead, { color: c.muted }]}>{draft ? 'Hör kurz rein. Den Rest übernimmt dein Server.' : capturing ? 'Deine Aufnahme bleibt auf deinem Gerät.' : 'Ein Tippen genügt. Bleib ganz im Moment.'}</Text></View>
     {!draftReady ? <Loading label="Aufnahme wird vorbereitet …" /> : draft ? <View style={{ gap: space.md }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}><Icon name="check" color={c.success} /><Text style={[type.subhead, { color: c.success }]}>Entwurf auf deinem Gerät gesichert</Text></View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}><Icon name={draftSaved ? 'check' : 'alert'} color={draftSaved ? c.success : c.danger} /><Text style={[type.subhead, { color: draftSaved ? c.success : c.danger, flex: 1 }]}>{draftSaved ? 'Entwurf auf deinem Gerät gesichert' : 'Entwurf noch nicht dauerhaft gesichert'}</Text></View>
       <DraftPlayer uri={draft.uri} onError={e => setError(errorMessage(e))} />
       <Text numberOfLines={2} style={[type.caption, { color: c.muted }]}>{draft.name}</Text>
     </View> : <View style={{ paddingVertical: space.xl, alignItems: 'center', backgroundColor: c.surface, borderRadius: radius.hero, gap: space.md }}>
       <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
         <Animated.View style={{ width: space.xs, height: space.xs, borderRadius: radius.pill, backgroundColor: state.isRecording ? c.danger : c.muted,
           ...(state.isRecording && !reduced ? { animationName: { '0%': { opacity: 1 }, '50%': { opacity: 0.3 }, '100%': { opacity: 1 } }, animationDuration: motion.pulse, animationIterationCount: 'infinite' as const } : {}) }} />
-        <Text style={[type.caption, { color: state.isRecording ? c.danger : c.muted }]}>{state.isRecording ? 'Aufnahme läuft' : 'Bereit für deine Aufnahme'}</Text>
+        <Text testID="record-state" style={[type.caption, { color: state.isRecording ? c.danger : c.muted }]}>{paused ? 'Aufnahme pausiert' : capturing ? 'Aufnahme läuft' : 'Bereit für deine Aufnahme'}</Text>
       </View>
       <Text accessibilityLabel={'Aufnahmedauer ' + timestamp(state.durationMillis)} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} style={[type.timer, { color: c.text, maxWidth: '100%' }]}>{timestamp(state.durationMillis)}</Text>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: 'row', height: space.giant, alignItems: 'center', gap: space.xxs }}>
         {levels.map((level, index) => <View key={index} style={{ width: space.xxs, height: Math.max(space.xxs, level * space.giant), borderRadius: radius.pill, backgroundColor: state.isRecording ? c.accent : c.line }} />)}
       </View>
-      <Pressable testID="record-toggle" accessibilityRole="button" accessibilityLabel={state.isRecording ? 'Aufnahme stoppen und sichern' : 'Mikrofonaufnahme starten'} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={state.isRecording ? stop : start}
-        style={({ pressed }) => ({ width: size.record, height: size.record, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: state.isRecording ? c.danger : c.accent, opacity: busy ? 0.5 : pressed ? 0.7 : 1 })}>
-        <Icon name={state.isRecording ? 'stop' : 'mic'} size={size.largeIcon} color={c.onAccent} />
+      <Pressable testID="record-toggle" accessibilityRole="button" accessibilityLabel={capturing ? 'Aufnahme stoppen und sichern' : 'Mikrofonaufnahme starten'} accessibilityState={{ disabled: busy || !checkPreferences.ready, busy }} disabled={busy || !checkPreferences.ready} onPress={capturing ? () => { void stop(); } : start}
+        style={({ pressed }) => ({ width: size.record, height: size.record, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: capturing ? c.danger : c.accent, opacity: busy || !checkPreferences.ready ? 0.5 : pressed ? 0.7 : 1 })}>
+        <Icon name={capturing ? 'stop' : 'mic'} size={size.largeIcon} color={c.onAccent} />
       </Pressable>
-      <Text style={[type.subhead, { color: c.muted }]}>{state.isRecording ? 'Tippen zum Stoppen und Sichern' : 'Tippen zum Starten'}</Text>
+      <Text style={[type.subhead, { color: c.muted }]}>{capturing ? 'Tippen zum Stoppen und Sichern' : 'Tippen zum Starten'}</Text>
+      {capturing && <Button title={paused ? 'Fortsetzen' : 'Pause'} icon={paused ? 'play' : 'pause'} variant="secondary"
+        testID={paused ? 'record-resume' : 'record-pause'} disabled={busy} onPress={paused ? resumeRecording : pauseRecording} />}
+      {paused && <Text testID="record-pause-duration" style={[type.subhead, { color: c.muted }]}>Pause · {timestamp(pauseAge)} · wird protokolliert</Text>}
     </View>}
-    <ErrorNotice message={error} />
+    {!!notice && <Text accessibilityLiveRegion="polite" testID="record-notice" style={[type.subhead, { color: c.text }]}>{notice}</Text>}
+    <ErrorNotice message={error} onRetry={draft && !draftSaved ? () => {
+      try { saveDraft(draft); setDraftSaved(true); setError(''); } catch (e) { setError(errorMessage(e)); }
+    } : undefined} />
+    {!draft && <View style={{ gap: space.xs }}>
+      <Text style={[type.subhead, { color: c.muted }]}>{paused ? 'Der Aufnahme-Check ruht. Beim Fortsetzen beginnt das Intervall neu.' : 'Aufnahme-Check: ' + (checkPreferences.intervalMinutes === 1 ? 'jede Minute' : 'alle ' + checkPreferences.intervalMinutes + ' Minuten') + '. Ohne Bestätigung stoppt die Aufnahme nach weiteren 60 Sekunden.'}</Text>
+      {checkPreferences.readError && <ErrorNotice message={'Dein Intervall konnte nicht geladen werden. Für diese Aufnahme gelten ' + checkPreferences.intervalMinutes + ' Minuten.'} />}
+    </View>}
+    {(draft?.recordingPauses?.length || pauses.length) > 0 && <View style={{ gap: space.xs }}>
+      <Text style={[type.headline, { color: c.text }]}>Aufnahmeprotokoll · {(draft?.recordingPauses || pauses).length} Pause(n)</Text>
+      {(draft?.recordingPauses || pauses).map((entry, index) => <Text key={index} style={[type.caption, { color: c.muted }]}>
+        Pause {index + 1} bei {timestamp(entry.audio_position_ms)} · {timestamp(entry.duration_ms)} · {new Date(entry.started_at).toLocaleTimeString('de-CH')}–{new Date(entry.ended_at).toLocaleTimeString('de-CH')}
+      </Text>)}
+    </View>}
     <View style={{ gap: space.lg }}>
-      <Input label="Gesprächstitel (optional)" value={title} onChangeText={updateTitle} placeholder="Zum Beispiel: Unser nächster Schritt" maxLength={200} editable={!busy && !state.isRecording} testID="record-title" />
-      <View style={{ gap: space.xxs }}><Text style={[type.subhead, { color: c.muted }]}>Sprache</Text><Host matchContents seedColor={c.accent}><Picker selectedValue={language} onValueChange={updateLanguage} enabled={!busy && !state.isRecording} accessibilityLabel="Sprache der Aufnahme" testID="record-language">
+      <Input label="Gesprächstitel (optional)" value={title} onChangeText={updateTitle} placeholder="Zum Beispiel: Unser nächster Schritt" maxLength={200} editable={!busy && !capturing} testID="record-title" />
+      <View style={{ gap: space.xxs }}><Text style={[type.subhead, { color: c.muted }]}>Sprache</Text><Host matchContents seedColor={c.accent}><Picker selectedValue={language} onValueChange={updateLanguage} enabled={!busy && !capturing} accessibilityLabel="Sprache der Aufnahme" testID="record-language">
         {languages.map(item => <Picker.Item key={item.value} value={item.value} label={item.label} />)}
       </Picker></Host></View>
     </View>
     {draft ? <>
       {!configured && <Button title="Server verbinden" icon="server" onPress={() => router.push('/settings')} />}
-      <Button title={uploading ? 'Wird hochgeladen …' : 'Hochladen & transkribieren'} icon="upload" busy={busy} disabled={!configured} onPress={upload} testID="upload-recording" />
+      <View style={{ gap: space.xs }}>
+        <Button title={upload === null ? 'Hochladen & transkribieren' : upload === 'preparing' ? 'Upload vorbereiten …' : upload === 100 ? 'Upload abschliessen …' : 'Hochladen · ' + upload + ' %'}
+          icon="upload" busy={busy} disabled={!configured} onPress={uploadRecording} testID="upload-recording" />
+        {typeof upload === 'number' && <View accessible accessibilityRole="progressbar" accessibilityLabel="Audio hochladen" accessibilityValue={{ min: 0, max: 100, now: upload }}
+          testID="upload-progress" style={{ height: space.xs, borderRadius: radius.pill, backgroundColor: c.inset, overflow: 'hidden' }}>
+          <Animated.View style={{ width: `${upload}%`, height: '100%', backgroundColor: c.accent, borderRadius: radius.pill,
+            transitionProperty: 'width', transitionDuration: reduced ? 0 : motion.feedback }} />
+        </View>}
+      </View>
       <Text style={[type.caption, { color: c.muted }]}>Bei einem Verbindungsfehler bleibt dein Entwurf hier. Du kannst es jederzeit erneut versuchen.</Text>
       <Button title="Entwurf verwerfen" variant="ghost" icon="trash" disabled={busy} onPress={discard} testID="discard-recording" />
-    </> : !state.isRecording && <Button title="Vorhandene Audio-Datei importieren" icon="upload" variant="secondary" disabled={busy || !draftReady} onPress={pickAudio} testID="import-audio" />}
+    </> : !capturing && <Button title="Vorhandene Audio-Datei importieren" icon="upload" variant="secondary" disabled={busy || !draftReady} onPress={pickAudio} testID="import-audio" />}
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.xs }}><Icon name="info" size={size.smallIcon} color={c.muted} /><Text style={[type.caption, { color: c.muted, flex: 1 }]}>Informiere alle Teilnehmenden vor der Aufnahme. Beim Verlassen der App wird die Aufnahme gestoppt und als Entwurf gesichert.</Text></View>
-  </Screen>;
+  </Screen>
+    <Modal visible={countdown !== null && capturing} transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={() => {}}
+      onShow={() => { if (checkHeading.current) AccessibilityInfo.sendAccessibilityEvent(checkHeading.current, 'focus'); }}>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: space.lg, backgroundColor: '#00000088' }}>
+        <ScrollView accessibilityViewIsModal style={{ maxWidth: 440, width: '100%', flexGrow: 0, borderRadius: radius.xl, backgroundColor: c.surface }} contentContainerStyle={{ padding: space.lg, gap: space.md }}>
+          <Text ref={checkHeading} accessible accessibilityRole="header" accessibilityLabel="Noch dabei? Die Aufnahme läuft weiter. Bestätige, um weiter aufzunehmen." style={[type.title, { color: c.text }]}>Noch dabei?</Text>
+          <Text style={[type.body, { color: c.text }]}>Deine Aufnahme läuft weiter. Ohne Antwort stoppt sie automatisch und wird als Entwurf auf diesem Gerät gesichert.</Text>
+          <Text testID="record-check-countdown" style={[type.heading, { color: c.accent }]}>{countdown ? 'Noch ' + countdown + ' Sekunden' : 'Aufnahme wird beendet …'}</Text>
+          <Button title="Weiter aufnehmen" icon="check" testID="record-check-confirm" disabled={busy || countdown === 0} onPress={confirmPresence} />
+          <Button title="Aufnahme beenden" icon="stop" variant="secondary" testID="record-check-stop" busy={busy} onPress={() => { void stop(); }} />
+        </ScrollView>
+      </View>
+    </Modal>
+  </>;
 }

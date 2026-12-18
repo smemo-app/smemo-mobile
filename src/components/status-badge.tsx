@@ -1,14 +1,19 @@
-import { Text, View } from 'react-native';
+import { Text, View, type ColorValue } from 'react-native';
 import { statusLabels, activeStatuses } from '@/lib/types';
-import { radius, space, type, usePalette } from '@/theme';
+import { radius, size, space, type, usePalette } from '@/theme';
+import { Icon, type IconName } from './icon';
 
 export function StatusBadge({ status }: { status: string }) {
   const c = usePalette();
-  const failed = status === 'failed';
   const active = activeStatuses.has(status) || status === 'capturing';
-  const color = failed ? c.danger : active ? c.accent : c.success;
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs, alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: space.xs, paddingVertical: space.xxs,
-    backgroundColor: failed ? c.dangerTint : active ? c.tint : c.successTint }}>
-    <View style={{ width: space.xxs, height: space.xxs, borderRadius: radius.pill, backgroundColor: color }} /><Text style={[type.caption, { color }]}>{statusLabels[status] || status}</Text>
+  const { icon, color, backgroundColor }: { icon: IconName; color: ColorValue; backgroundColor: ColorValue } =
+    status === 'failed' ? { icon: 'alert', color: c.danger, backgroundColor: c.dangerTint }
+    : status === 'done' || status === 'completed' ? { icon: 'check', color: c.success, backgroundColor: c.successTint }
+    : active ? { icon: status === 'capturing' ? 'mic' : 'clock', color: c.accent, backgroundColor: c.tint }
+    : { icon: 'info', color: c.muted, backgroundColor: c.inset };
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs, alignSelf: 'flex-start',
+    maxWidth: '100%', borderRadius: radius.pill, paddingHorizontal: space.xs, paddingVertical: space.xxs, backgroundColor }}>
+    <Icon name={icon} size={size.smallIcon} color={color} />
+    <Text style={[type.caption, { color, flexShrink: 1 }]}>{statusLabels[status] || status}</Text>
   </View>;
 }

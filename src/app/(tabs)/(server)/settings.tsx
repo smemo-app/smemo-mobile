@@ -3,48 +3,65 @@ import { Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { Button, ErrorNotice, Input, Screen } from '@/components/ui';
+import { RecordingCheckSettings } from '@/components/recording-check-settings';
+import { SmemoLogo } from '@/components/smemo-logo';
 import { Icon } from '@/components/icon';
 import { useConnection } from '@/lib/connection';
 import { errorMessage } from '@/lib/types';
-import { radius, size, space, type, usePalette } from '@/theme';
+import { radius, space, type, usePalette } from '@/theme';
 
 export default function SettingsScreen() {
   const c = usePalette();
   const { connection, save, disconnect, configured } = useConnection();
   const [url, setUrl] = useState(connection.url);
-  const [token, setToken] = useState(connection.token);
+  const [username, setUsername] = useState(connection.username || '');
+  const [password, setPassword] = useState('');
+  const [totp, setTotp] = useState('');
   const [busy, setBusy] = useState(false);
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState('');
-  const changed = url !== connection.url || token !== connection.token;
+  const changed = url.trim().replace(/\/+$/, '') !== connection.url || username.trim() !== (connection.username || '') || !!password || !!totp;
   const saved = configured && !changed;
   async function connect() {
     if (busy) return;
     setBusy(true); setError(''); setVerified(false);
     try {
-      await save({ url, token }); setVerified(true);
+      await save(url, { username, password, totp });
+      setPassword(''); setTotp(''); setVerified(true);
       if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
   return <Screen>
-    <View style={{ padding: space.xl, backgroundColor: saved ? c.successTint : c.tint, borderRadius: radius.hero, gap: space.md }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><Icon name={verified && saved ? 'check' : 'server'} color={saved ? c.success : c.accent} size={size.largeIcon} />
-        <View style={{ flex: 1, gap: space.xxs }}><Text style={[type.headline, { color: c.text }]}>{changed ? 'Änderungen noch nicht gespeichert' : verified ? 'Erfolgreich verbunden' : configured ? 'Dein Server ist eingerichtet' : 'Dein Server. Deine Daten.'}</Text><Text style={[type.subhead, { color: c.muted }]}>{changed ? 'Prüfe die Verbindung, um die neuen Angaben zu übernehmen.' : verified ? 'Die Verbindung wurde gerade geprüft.' : configured ? 'Die Verbindung ist auf diesem Gerät gespeichert.' : 'Verbinde Smemo mit deinem eigenen Rechner.'}</Text></View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', padding: space.lg, gap: space.md,
+      backgroundColor: saved ? c.successTint : c.tint, borderRadius: radius.hero }}>
+      <SmemoLogo variant="login" />
+      <View style={{ flex: 1, gap: space.xxs }}>
+        <Text accessibilityRole="header" style={[type.heading, { color: c.text }]}>
+          {saved ? verified ? 'Erfolgreich verbunden' : 'Smemo-Konto' : 'Bei Smemo anmelden'}
+        </Text>
+        <Text style={[type.subhead, { color: c.muted }]}>
+          {saved ? verified ? 'Die Verbindung wurde gerade geprüft.' : 'Deine Sitzung ist auf diesem Gerät gespeichert.'
+            : 'Verwende dieselben Anmeldedaten wie in der Web-App.'}
+        </Text>
       </View>
     </View>
-    <View style={{ gap: space.xs }}><Text style={[type.heading, { color: c.text }]}>Mit deinem Server verbinden</Text><Text style={[type.subhead, { color: c.muted }]}>Aufnahme am Smartphone. Transkription und KI auf deinem Smemo-Server.</Text></View>
     <View style={{ gap: space.lg }}>
       <Input label="Server-Adresse" value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://dein-smemo-server.ch" editable={!busy} testID="server-url" />
-      <Input label="API-Token" value={token} onChangeText={setToken} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Dein persönlicher Zugang zum Server" editable={!busy} testID="server-token" />
-      <Text style={[type.caption, { color: c.muted }]}>Den API-Token findest du in der Konfiguration deines Smemo-Servers.</Text>
+      {process.env.EXPO_OS === 'ios' && url.trim().toLowerCase().startsWith('https://') && <Text style={[type.caption, { color: c.muted }]}>Verwendet dein Server eine lokale Smemo-CA, installiere sie auf deinem iPhone und aktiviere das Zertifikatsvertrauen in den Einstellungen.</Text>}
+      <Input label="Benutzername" value={username} onChangeText={setUsername} autoComplete="username" autoCapitalize="none" autoCorrect={false} placeholder="Dein Smemo-Benutzerkonto" editable={!busy} testID="server-username" />
+      <Input label="Passwort" value={password} onChangeText={setPassword} autoComplete="current-password" secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder={saved ? 'Nur für eine neue Anmeldung nötig' : 'Passwort deines Benutzerkontos'} editable={!busy} testID="server-password" />
+      <Input label="2FA-Code (falls aktiviert)" value={totp} onChangeText={setTotp} autoComplete="one-time-code" maxLength={6} keyboardType="number-pad" autoCorrect={false} editable={!busy} testID="server-totp" />
     </View>
     <ErrorNotice message={error} />
-    <Button title={changed || !configured ? 'Prüfen und verbinden' : 'Verbindung prüfen'} icon="server" onPress={connect} busy={busy} testID="connect-server" />
-    {verified && !changed && <Button title="Zu deinen Gesprächen" icon="arrow" variant="secondary" onPress={() => router.navigate('/')} />}
-    <View style={{ flexDirection: 'row', gap: space.sm, paddingTop: space.xs }}><Icon name="shield" color={c.muted} /><Text style={[type.subhead, { color: c.muted, flex: 1 }]}>Dein Token wird im geschützten Gerätespeicher abgelegt. Deine Aufnahmen werden direkt an deinen Server übertragen.</Text></View>
-    {configured && <Button title="Verbindung entfernen" variant="ghost" disabled={busy} onPress={async () => {
-      try { await disconnect(); setToken(''); setVerified(false); setError(''); }
+    <Button title={saved ? 'Verbindung prüfen' : 'Anmelden'} icon="server" onPress={connect} busy={busy} testID="connect-server" />
+    {verified && !changed && <Button title="Zu deinen Gesprächen" icon="arrow" variant="secondary" onPress={() => router.navigate('/(tabs)/(home)')} />}
+    <View style={{ flexDirection: 'row', gap: space.sm, paddingTop: space.xs }}><Icon name="shield" color={c.muted} /><Text style={[type.subhead, { color: c.muted, flex: 1 }]}>Smemo speichert deine Sitzung im geschützten Gerätespeicher. Passwort und 2FA-Code werden nicht gespeichert.</Text></View>
+    <RecordingCheckSettings />
+    <Button title="App-Tutorial" variant="secondary" icon="play" disabled={busy} testID="open-tutorial"
+      onPress={() => router.push({ pathname: '/tutorial', params: { from: 'settings' } })} />
+    {configured && <Button title="Abmelden" variant="ghost" disabled={busy} onPress={async () => {
+      try { await disconnect(); setUrl(connection.url); setUsername(''); setPassword(''); setTotp(''); setVerified(false); setError(''); }
       catch (e) { setError(errorMessage(e)); }
     }} />}
   </Screen>;

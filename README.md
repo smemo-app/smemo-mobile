@@ -6,7 +6,11 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 
 ## Enthalten
 
-- Server-Adresse eingeben und den API-Token an einem geschützten Endpunkt prüfen.
+- App-Tutorial beim ersten normalen Start, später unter „Verbindung“ erneut aufrufbar.
+- Aufnahme-Check mit einstellbarem Intervall und automatischem Sichern ohne Bestätigung.
+- Pause und Fortsetzen innerhalb einer Aufnahme mit verschlüsseltem Pausenprotokoll auf dem Server.
+- Personen und Rollen zu Stimmen zuweisen, optional mit eigenen vorhandenen Stimmprofilen.
+- Mit Server-Adresse, Benutzername, Passwort und optionalem 2FA-Code anmelden.
 - Verbindung im iOS-Schlüsselbund bzw. Android SecureStore speichern.
 - Meetings auflisten, Transkripte mit Sprecherlabels lesen und Verarbeitungsstatus verfolgen.
 - Mikrofonaufnahme als M4A, Datei-Import und Multipart-Upload an `/api/sessions`.
@@ -15,7 +19,7 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 - Vorhandene KI-Vorlagen aus dem Backend laden und Auswertungen starten/anzeigen.
 - Fehlgeschlagene Transkriptionen erneut verarbeiten.
 - Native Tab-Navigation für Gespräche und Server-Verbindung; Aufnahme als eigener Dialog.
-- Gesprächssuche, Statusfilter und Suche nach Text oder Sprecher im Transkript.
+- Gesprächssuche, Statusfilter, Ordner (anlegen, umbenennen, löschen, verschieben) und Suche nach Text oder Sprecher im Transkript.
 - Mikrofonpegel aus der tatsächlichen Aufnahme und lokale Audiovorschau mit Wiedergabe und Positionsregler.
 - Lesbare Auswertungen, native Vorlagenauswahl und Teilen über den Systemdialog.
 - Systemabhängiger Hell-/Dunkelmodus, skalierbare Schrift und reduzierte Animationen bei entsprechender Geräteeinstellung.
@@ -73,6 +77,21 @@ GitHub Actions baut bei jedem Push auf `main` zwei installierbare APKs und häng
 sie bei einem Tag `v*` als Release-Assets an (öffentliches Repo = kostenlos).
 Kein Expo-Account, kein Play Store, keine Signaturverwaltung nötig.
 
+### Dev-Pre-Release (nur `dev`)
+
+Ein Vorab-Release für den Branch `dev` bekommt einen Tag mit `-dev`:
+
+```bash
+git tag v0.1.1-dev.3
+git push origin v0.1.1-dev.3
+```
+
+Der Workflow hängt die APKs an ein **Pre-Release**; es erscheint nicht als
+„Latest“ und `main` bleibt unverändert. Der Tag existiert nur auf `dev`, solange
+`main` nicht bis dorthin weitergeschoben wird. GitHub-Releases selbst sind
+repo-weit sichtbar – gemeint ist hier die Trennung des Tags/Commits vom Branch
+`main`; herunterladbar sind die APKs über die Release-Seite.
+
 | Datei | Bedeutung |
 |---|---|
 | `Smemo-android.apk` | Standard: nur HTTPS (öffentliche Zertifikate bzw. eigene CA) |
@@ -87,8 +106,9 @@ https://github.com/smemo-app/smemo-mobile/releases/latest/download/Smemo-android
 
 Installation auf dem Telefon: Datei öffnen und „Trotzdem installieren" bzw.
 „Installation aus dieser Quelle zulassen" bestätigen (Android fragt einmal je
-Dateimanager/Browser). Danach in der App **Server-Adresse** und **API-Token**
-eintragen – der Token steht auf dem Server in der `.env` (`SMEMO_API_TOKEN`).
+Dateimanager/Browser). Danach unter **Verbindung** die **Server-Adresse**, den
+**Benutzernamen** und das **Passwort** des Smemo-Kontos eintragen. Falls aktiviert,
+den aktuellen **2FA-Code** ergänzen und auf **Anmelden** tippen.
 
 Wichtig zu wissen:
 
@@ -139,18 +159,16 @@ Development-Build mit Dev-Launcher.
 
 ## Verbindung zum installierten Backend
 
-Das Fedora-Setup ist zunächst auf `127.0.0.1:8080` beschränkt und tokenpflichtig.
-Der API-Token gehört **nicht** in `EXPO_PUBLIC_*`, JavaScript, EAS-Konfiguration oder Git.
-Den Token anzeigen und in der App eingeben:
+Unter **Verbindung** die HTTPS-Adresse des Servers und die Anmeldedaten der
+Smemo-Web-App eingeben. Ein normales Benutzerkonto genügt. Bei aktivierter
+Zwei-Faktor-Authentifizierung zusätzlich den aktuellen Code eingeben. Mit
+**Anmelden** öffnen sich die Optionen zum Prüfen der Verbindung und zu den Gesprächen.
 
-```bash
-# Im Projektstamm
-./scripts/podman.sh token
-```
-
-Die App verwendet den gemeinsamen API-Token. Im Mehrbenutzer-Betrieb entspricht
-dies dem vom Backend vorgesehenen Administrator-Zugang per Token. Eine Anmeldung
-mit Benutzername und Passwort ist in dieser App-Version noch nicht enthalten.
+Die native App speichert die Sitzung im SecureStore. Sie verwendet diese auch
+für fortsetzbare Uploads und Chat-Streaming. Passwort und Einmalcode werden
+nicht gespeichert. Nach Ablauf der Sitzung erneut anmelden. **Abmelden** entfernt
+die Sitzung auf diesem Gerät und beendet sie bei erreichbarem Server.
+Die Web-Vorschau unterstützt die native Übernahme des Sitzungscookies nicht.
 
 | Umgebung | Server-Adresse |
 | --- | --- |

@@ -1,12 +1,12 @@
-import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View, type StyleProp, type ViewStyle, type TextInputProps, type ScrollViewProps } from 'react-native';
+import { useState, type ReactNode, type ComponentProps } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View, type StyleProp, type ViewStyle, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
 import { Icon, type IconName } from './icon';
 import { motion, radius, size, space, type, usePalette } from '@/theme';
 
-export const contentStyle = { padding: space.xl, gap: space.xl, width: '100%', maxWidth: size.maxWidth, alignSelf: 'center' } as const;
-export function Screen({ children, contentContainerStyle, ...props }: ScrollViewProps & { children: ReactNode }) {
+export const contentStyle = { padding: space.md, gap: space.lg, width: '100%', maxWidth: size.maxWidth, alignSelf: 'center' } as const;
+export function Screen({ children, contentContainerStyle, ...props }: ComponentProps<typeof ScrollView> & { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const c = usePalette();
   return <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
@@ -44,6 +44,53 @@ export function IconButton({ label, icon, onPress, disabled, testID }: { label: 
     <Icon name={icon} color={c.accent} />
   </Pressable>;
 }
+export function FavoriteButton({ favorite, onPress, label, testID, disabled }: {
+  favorite: boolean; onPress: () => void; label?: string; testID?: string; disabled?: boolean;
+}) {
+  const c = usePalette();
+  const reduced = useReducedMotion();
+  return <Pressable accessibilityRole="button" accessibilityLabel={label ?? 'Favorit'}
+    accessibilityState={{ selected: favorite, disabled: !!disabled }} testID={testID}
+    disabled={disabled} onPress={onPress}
+    style={({ pressed }) => ({ minHeight: size.touch, minWidth: size.touch, alignItems: 'center', justifyContent: 'center',
+      opacity: disabled ? 0.5 : 1, backgroundColor: pressed ? c.inset : 'transparent', borderRadius: radius.pill })}>
+    {({ pressed }) => <Animated.View style={{
+      transform: [{ scale: pressed && !reduced ? 0.97 : 1 }],
+      transitionProperty: 'transform', transitionDuration: reduced ? 0 : motion.press,
+      transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1),
+    }}>
+      <Icon name={favorite ? 'starFilled' : 'star'} color={favorite ? c.accent : c.muted} />
+    </Animated.View>}
+  </Pressable>;
+}
+
+// Keep server-defined tag colors away from text so every label uses system contrast.
+export function Chip({ label, color, selected, icon, onPress, testID, disabled, removable, accessibilityLabel }: {
+  label: string; color?: string; selected?: boolean; icon?: IconName; onPress?: () => void;
+  testID?: string; disabled?: boolean; removable?: boolean; accessibilityLabel?: string;
+}) {
+  const c = usePalette();
+  const foreground = selected ? c.accent : c.text;
+  const content = <View style={{ flexDirection: 'row', gap: space.xs, alignItems: 'center', borderRadius: radius.pill,
+    paddingHorizontal: onPress ? space.sm : space.xs, paddingVertical: onPress ? space.xs : space.xxs,
+    maxWidth: '100%', backgroundColor: selected ? c.tint : onPress ? c.surface : c.inset,
+    borderWidth: onPress ? 1 : 0, borderColor: selected ? c.accent : c.line }}>
+    {icon && <Icon name={icon} color={foreground} size={size.smallIcon} />}
+    {!!color && <View style={{ width: size.colorDot, height: size.colorDot, borderRadius: radius.pill,
+      backgroundColor: color, borderWidth: 1, borderColor: c.line }} />}
+    <Text style={[type.caption, { color: foreground, flexShrink: 1 }]}>{label}</Text>
+    {removable ? <Icon name="close" color={foreground} size={size.smallIcon} />
+      : selected && <Icon name="check" color={foreground} size={size.smallIcon} />}
+  </View>;
+  if (!onPress) return content;
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? (removable ? 'Tag ' + label + ' entfernen' : label)}
+    accessibilityState={{ selected, disabled: !!disabled }} disabled={disabled} onPress={onPress} testID={testID}
+    style={({ pressed }) => ({ minHeight: size.touch, minWidth: size.touch, maxWidth: '100%',
+      justifyContent: 'center', opacity: disabled ? 0.45 : pressed ? 0.65 : 1 })}>
+    {content}
+  </Pressable>;
+}
+
 export function Input({ label, trailing, style, ...props }: TextInputProps & { label: string; trailing?: ReactNode }) {
   const c = usePalette();
   const [focused, setFocused] = useState(false);

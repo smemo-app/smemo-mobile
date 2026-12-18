@@ -1,4 +1,23 @@
-import type { AudioFile, Connection, Prompt, Session, SessionDetail } from './types';
+import type {
+  AudioFile,
+  Chat,
+  ChatAttachment,
+  ChatDetail,
+  ChatMessage,
+  ChatModels,
+  ChatSkill,
+  ChatStreamEvent,
+  Connection,
+  Folder,
+  LoginCredentials,
+  Prompt,
+  RagSource,
+  RecordingPause,
+  Session,
+  SessionDetail,
+  Tag,
+  VoiceProfile,
+} from './types';
 
 export function normalizeUrl(input: string) {
   const value = input.trim().replace(/\/+$/, '');
@@ -11,15 +30,69 @@ export function normalizeUrl(input: string) {
   return url.origin;
 }
 
+export function upgradeServerUrl(input: string, preferred: string) {
+  const current = normalizeUrl(input);
+  try {
+    const previous = new URL(current);
+    const next = new URL(normalizeUrl(preferred));
+    // Replace the former WLAN test bridge only for the same configured server.
+    if (previous.protocol === 'http:' && previous.port === '8082' &&
+        next.protocol === 'https:' && previous.hostname === next.hostname) return next.origin;
+  } catch { /* No valid preferred endpoint: preserve the saved server. */ }
+  return current;
+}
+
+// Read only account fields, including when migrating an older SecureStore entry.
+export function restoreConnection(stored: string, preferred: string): Connection {
+  const data = JSON.parse(stored);
+  const url = upgradeServerUrl(data.url, preferred);
+  const username = typeof data.username === 'string' ? data.username.trim() : '';
+  const result: Connection = username ? { url, username } : { url };
+  if (username && url === normalizeUrl(data.url) && typeof data.sessionToken === 'string' && data.sessionToken) {
+    result.sessionToken = data.sessionToken;
+    if (typeof data.csrfToken === 'string') result.csrfToken = data.csrfToken;
+  }
+  return result;
+}
+
+export async function verifyAccount(current: Connection, address: string, credentials: LoginCredentials): Promise<Connection> {
+  const url = normalizeUrl(address);
+  const username = credentials.username.trim();
+  if (!username) throw new Error('Bitte gib deinen Benutzernamen ein.');
+  const totp = credentials.totp?.trim() || undefined;
+  let next: Connection;
+  if (credentials.password) {
+    next = await createApi({ url }).login({ username, password: credentials.password, totp });
+  } else {
+    if (totp || !current.sessionToken || url !== current.url || username !== current.username) {
+      throw new Error('Bitte gib dein Passwort ein.');
+    }
+    next = { url, username, sessionToken: current.sessionToken, csrfToken: current.csrfToken };
+  }
+  await createApi(next).verify();
+  return next;
+}
+
+function checkAccess(status: number, login = false) {
+  if (status === 401 && !login) throw new Error('Anmeldung erforderlich oder abgelaufen. Melde dich unter „Verbindung“ erneut an.');
+  if (status === 429) throw new Error('Zu viele Anfragen. Bitte warte einen Moment und versuche es erneut.');
+}
+
 export function createApi(connection: Connection) {
-  async function request<T>(path: string, init: RequestInit = {}, timeout = 20_000): Promise<T> {
+  function authHeaders(input?: HeadersInit) {
+    const headers = new Headers(input);
+    if (connection.sessionToken) headers.set('Authorization', `Bearer ${connection.sessionToken}`);
+    if (connection.csrfToken) headers.set('X-CSRF-Token', connection.csrfToken);
+    return headers;
+  }
+
+  async function request<T>(path: string, init: RequestInit = {}, timeout = 20_000, inspect?: (response: Response) => void): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const headers = new Headers(init.headers);
-      if (connection.token) headers.set('X-API-Token', connection.token);
+      const headers = path === '/auth/login' ? new Headers(init.headers) : authHeaders(init.headers);
       const response = await fetch(`${connection.url}/api${path}`, {
-        ...init, headers, signal: controller.signal,
+        ...init, headers, credentials: 'omit', redirect: 'error', signal: controller.signal,
       }).catch(error => {
         // Expo's native fetch can reject with Error (not just TypeError).
         // Translate transport errors here, before handling HTTP/API errors.
@@ -27,10 +100,15 @@ export function createApi(connection: Connection) {
         throw new Error('Server nicht erreichbar. Adresse und Netzwerkverbindung prüfen.');
       });
       if (!response.ok) {
-        if (response.status === 401) throw new Error('Der API-Token ist ungültig. Bitte die Verbindung prüfen.');
+        if ([502, 503, 504].includes(response.status) ||
+            (response.status === 404 && !response.headers.get('Content-Type')?.includes('application/json'))) {
+          throw new Error('Der Server ist vorübergehend nicht verfügbar. Bitte erneut versuchen.');
+        }
+        checkAccess(response.status, path === '/auth/login');
         const payload = await response.json().catch(() => ({}));
         throw new Error(typeof payload.detail === 'string' ? payload.detail : `Serverfehler (${response.status}).`);
       }
+      inspect?.(response);
       if (response.status === 204) return undefined as T;
       return await response.json() as T;
     } catch (error) {
@@ -45,10 +123,67 @@ export function createApi(connection: Connection) {
   }
 
   return {
-    // Test a protected endpoint: /health alone cannot validate the token.
+    login: async (credentials: LoginCredentials): Promise<Connection> => {
+      let sessionToken = '';
+      const result = await request<{ csrf_token: string }>('/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(credentials),
+      }, 20_000, response => {
+        const cookies = response.headers.getSetCookie?.() ?? [response.headers.get('set-cookie') || ''];
+        for (const cookie of cookies) {
+          const match = cookie.match(/(?:^|,\s*)smemo_sid=([^;,\s]+)/);
+          if (match) sessionToken = match[1];
+        }
+      });
+      if (!sessionToken) throw new Error('Der Server hat keine nutzbare Anmeldesitzung geliefert. Bitte die native App verwenden.');
+      return { url: connection.url, username: credentials.username.trim(), sessionToken, csrfToken: result.csrf_token };
+    },
+    logout: () => request('/auth/logout', { method: 'POST' }),
+    // A public health check cannot verify an account session.
     verify: () => request<{ sessions: Session[] }>('/sessions'),
-    sessions: () => request<{ sessions: Session[] }>('/sessions'),
+    sessions: (params?: { tag?: string; favorite?: boolean; folder?: string }) => {
+      const query = new URLSearchParams();
+      if (params?.tag) query.set('tag', params.tag);
+      if (params?.favorite) query.set('favorite', '1');
+      if (params?.folder) query.set('folder', params.folder);
+      const suffix = query.toString() ? '?' + query.toString() : '';
+      return request<{ sessions: Session[] }>('/sessions' + suffix);
+    },
+    // --- Ordner -----------------------------------------------------------
+    folders: () => request<{ folders: Folder[] }>('/folders'),
+    createFolder: (payload: { name: string; parent_id?: string | null }) =>
+      request<{ folder: Folder }>('/folders', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
+    updateFolder: (id: string, payload: { name?: string; move?: boolean; parent_id?: string | null }) =>
+      request<{ folder: Folder }>(`/folders/${encodeURIComponent(id)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
+    deleteFolder: (id: string) => request(`/folders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    moveSessions: (ids: string[], folderId: string | null) =>
+      request<{ moved: number; folder_id: string | null }>('/sessions/move', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, folder_id: folderId }),
+      }),
+    tags: () => request<{ tags: Tag[] }>('/tags'),
+    setSessionTags: (id: string, tags: { label: string }[]) =>
+      request<{ tags: Tag[] }>(`/sessions/${encodeURIComponent(id)}/tags`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags }),
+      }),
+    setChatTags: (id: string, tags: { label: string }[]) =>
+      request<{ tags: Tag[] }>(`/chats/${encodeURIComponent(id)}/tags`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags }),
+      }),
+    updateSession: (id: string, payload: { favorite?: boolean; title?: string }) =>
+      request<SessionDetail>(`/sessions/${encodeURIComponent(id)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
     detail: (id: string) => request<SessionDetail>(`/sessions/${encodeURIComponent(id)}`),
+    profiles: () => request<{ profiles: VoiceProfile[] }>('/profiles'),
+    updateSpeaker: (id: string, clusterId: string, payload: { label: string; role?: string; profile_id?: string | null }) =>
+      request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/speakers/${encodeURIComponent(clusterId)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, remember: false }),
+      }),
     prompts: () => request<{ prompts: Prompt[] }>('/prompts'),
     analyze: (id: string, templateKey: string) => request(`/sessions/${encodeURIComponent(id)}/analyses`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -64,6 +199,94 @@ export function createApi(connection: Connection) {
       form.append('language', language);
       form.append('speakers', '0');
       return request<SessionDetail>('/sessions', { method: 'POST', body: form }, 180_000);
+    },
+
+    // --- Chat -------------------------------------------------------------
+    chatModels: () => request<ChatModels>('/chat/models'),
+    chatSkills: () => request<{ skills: ChatSkill[] }>('/chat/skills'),
+    chats: () => request<{ chats: Chat[] }>('/chats'),
+    createChat: (payload: { title?: string; provider?: string; model?: string; skills?: string[]; context_session_ids?: string[] }) =>
+      request<{ chat: Chat }>('/chats', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
+    chat: (id: string) => request<ChatDetail>(`/chats/${encodeURIComponent(id)}`),
+    updateChat: (id: string, payload: { title?: string; provider?: string; model?: string; skills?: string[]; context_session_ids?: string[]; favorite?: boolean }) =>
+      request<{ chat: Chat }>(`/chats/${encodeURIComponent(id)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
+    deleteChat: (id: string) => request(`/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    ragSources: () => request<{ retrieval: boolean; mode: string; sources: RagSource[] }>('/rag/sources'),
+    uploadStart: (meta: { filename: string; size: number; title?: string; language?: string; speakers?: number; auto_analyze?: boolean; recording_pauses?: RecordingPause[] }) =>
+      request<{ upload_id: string; session_id: string }>('/uploads', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(meta),
+      }),
+    uploadStatus: (id: string) =>
+      request<{ upload_id: string; received: number; size: number; status: string }>(`/uploads/${encodeURIComponent(id)}`),
+    uploadChunk: async (id: string, offset: number, bytes: Uint8Array) => {
+      const { fetch: expoFetch } = await import('expo/fetch');
+      const headers = authHeaders({ 'Content-Type': 'application/octet-stream' });
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const response = await expoFetch(
+        `${connection.url}/api/uploads/${encodeURIComponent(id)}/chunk?offset=${offset}`,
+        { method: 'PUT', headers, body: buffer, credentials: 'omit', redirect: 'error' },
+      );
+      if (!response.ok) {
+        checkAccess(response.status);
+        const data = await response.json().catch(() => ({}));
+        throw new Error(typeof data.detail === 'string' ? data.detail : `Serverfehler (${response.status}).`);
+      }
+      return await response.json() as { received: number };
+    },
+    uploadFinish: (id: string) =>
+      request<SessionDetail>(`/uploads/${encodeURIComponent(id)}/finish`, { method: 'POST' }),
+    sendChatMessage: (id: string, payload: { content: string; provider?: string; model?: string; attachments?: string[] }) =>
+      request<{ chat: Chat; user_message: ChatMessage; assistant_message: ChatMessage }>(
+        `/chats/${encodeURIComponent(id)}/messages`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
+        180_000,
+      ),
+    // Streaming über Server-Sent-Events: ruft onEvent für jedes Ereignis auf.
+    // expo/fetch understands streaming response bodies on native.
+    streamChatMessage: async (
+      id: string,
+      payload: { content: string; provider?: string; model?: string; attachments?: string[] },
+      onEvent: (event: ChatStreamEvent) => void,
+    ) => {
+      const { fetch: expoFetch } = await import('expo/fetch');
+      const headers = authHeaders({ 'Content-Type': 'application/json' });
+      const response = await expoFetch(
+        `${connection.url}/api/chats/${encodeURIComponent(id)}/messages/stream`,
+        { method: 'POST', headers, body: JSON.stringify(payload), credentials: 'omit', redirect: 'error' },
+      );
+      if (!response.ok || !response.body) {
+        checkAccess(response.status);
+        const data = await response.json().catch(() => ({}));
+        throw new Error(typeof data.detail === 'string' ? data.detail : `Serverfehler (${response.status}).`);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const step = await reader.read();
+        if (step.done) break;
+        buffer += decoder.decode(step.value, { stream: true });
+        let boundary: number;
+        while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+          const chunk = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const line = chunk.split('\n').find(item => item.startsWith('data: '));
+          if (!line) continue;
+          try { onEvent(JSON.parse(line.slice(6)) as ChatStreamEvent); } catch { /* unvollständiges Event */ }
+        }
+      }
+    },
+    uploadChatAttachment: async (id: string, file: AudioFile) => {
+      const { File } = await import('expo-file-system');
+      const form = new FormData();
+      form.append('file', new File(file.uri), file.name);
+      return request<{ attachment: ChatAttachment }>(
+        `/chats/${encodeURIComponent(id)}/attachments`, { method: 'POST', body: form }, 120_000,
+      );
     },
   };
 }

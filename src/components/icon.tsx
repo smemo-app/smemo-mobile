@@ -8,6 +8,13 @@ const symbols = {
   plus: { ios: 'plus', android: 'add', web: 'add' },
   arrow: { ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_forward' },
   chevron: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
+  chevronDown: { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' },
+  chevronUp: { ios: 'chevron.up', android: 'expand_less', web: 'expand_less' },
+  star: { ios: 'star', android: 'star_border', web: 'star_border' },
+  // In Material Symbols Regular, star_border and star map to the same glyph.
+  starFilled: { ios: 'star.fill', android: 'stars', web: 'stars' },
+  tag: { ios: 'tag', android: 'sell', web: 'sell' },
+  settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
   search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
   close: { ios: 'xmark', android: 'close', web: 'close' },
   check: { ios: 'checkmark', android: 'check', web: 'check' },
@@ -26,6 +33,11 @@ const symbols = {
   alert: { ios: 'exclamationmark.circle', android: 'error_outline', web: 'error_outline' },
   trash: { ios: 'trash', android: 'delete_outline', web: 'delete_outline' },
   person: { ios: 'person.fill', android: 'person', web: 'person' },
+  folder: { ios: 'folder', android: 'folder', web: 'folder' },
+  edit: { ios: 'pencil', android: 'edit', web: 'edit' },
+  chat: { ios: 'bubble.left.and.bubble.right', android: 'forum', web: 'forum' },
+  paperclip: { ios: 'paperclip', android: 'attach_file', web: 'attach_file' },
+  send: { ios: 'paperplane.fill', android: 'send', web: 'send' },
 } as const;
 export type IconName = keyof typeof symbols;
 export function Icon({ name, color, size: iconSize = size.icon }: { name: IconName; color: ColorValue; size?: number }) {
