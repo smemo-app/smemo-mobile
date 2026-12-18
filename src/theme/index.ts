@@ -29,16 +29,16 @@ export function usePalette() {
 }
 export const space = { xxs: 4, xs: 8, sm: 12, md: 16, lg: 20, xl: 24, xxl: 32, huge: 40, giant: 48, section: 64 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, xl: 24, hero: 28, pill: 999 } as const;
-export const size = { smallIcon: 16, icon: 22, largeIcon: 28, avatar: 44, touch: 48, button: 54, record: 88, maxWidth: 760 } as const;
+export const size = { colorDot: 10, smallIcon: 16, icon: 22, largeIcon: 28, avatar: 44, touch: 48, button: 54, record: 88, maxWidth: 760 } as const;
 export const motion = { press: 120, feedback: 180, pulse: 1200 } as const;
 export const type = {
   display: { fontSize: 34, lineHeight: 40, fontWeight: '700', letterSpacing: -1.1 },
-  title: { fontSize: 26, lineHeight: 33, fontWeight: '700', letterSpacing: -0.7 },
+  title: { fontSize: 26, lineHeight: 32, fontWeight: '700', letterSpacing: -0.7 },
   heading: { fontSize: 20, lineHeight: 27, fontWeight: '700', letterSpacing: -0.3 },
   headline: { fontSize: 17, lineHeight: 24, fontWeight: '600', letterSpacing: -0.15 },
-  body: { fontSize: 16, lineHeight: 25, fontWeight: '400' },
+  body: { fontSize: 16, lineHeight: 24, fontWeight: '400' },
   subhead: { fontSize: 14, lineHeight: 21, fontWeight: '400' },
-  caption: { fontSize: 12, lineHeight: 18, fontWeight: '500' },
+  caption: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
   eyebrow: { fontSize: 11, lineHeight: 16, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase' },
   timer: { fontSize: 56, lineHeight: 68, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'] },
 } as const satisfies Record<string, TextStyle>;

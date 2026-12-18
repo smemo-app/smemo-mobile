@@ -20,6 +20,7 @@ export type Segment = {
   end_ms: number;
   text: string;
   speaker_label: string;
+  speaker_key?: string;
 };
 
 export type Analysis = {
@@ -30,7 +31,26 @@ export type Analysis = {
   error: string;
 };
 
+export type RecordingPause = {
+  started_at: string;
+  ended_at: string;
+  audio_position_ms: number;
+  duration_ms: number;
+};
+
+export type SpeakerCluster = {
+  id: string;
+  cluster_key: string;
+  label: string;
+  role?: string | null;
+  profile_id?: string | null;
+};
+
+export type VoiceProfile = { id: string; name: string };
+
 export type SessionDetail = {
+  clusters?: SpeakerCluster[];
+  recording_pauses?: RecordingPause[];
   session: Session;
   segments: Segment[];
   analyses: Analysis[];

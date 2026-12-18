@@ -6,6 +6,10 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 
 ## Enthalten
 
+- App-Tutorial beim ersten normalen Start, später unter „Verbindung“ erneut aufrufbar.
+- Aufnahme-Check mit einstellbarem Intervall und automatischem Sichern ohne Bestätigung.
+- Pause und Fortsetzen innerhalb einer Aufnahme mit verschlüsseltem Pausenprotokoll auf dem Server.
+- Personen und Rollen zu Stimmen zuweisen, optional mit eigenen vorhandenen Stimmprofilen.
 - Server-Adresse und Zugangs-Token eingeben; mit Benutzername, Passwort und optionalem 2FA-Code anmelden.
 - Verbindung im iOS-Schlüsselbund bzw. Android SecureStore speichern.
 - Meetings auflisten, Transkripte mit Sprecherlabels lesen und Verarbeitungsstatus verfolgen.

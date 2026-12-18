@@ -11,9 +11,11 @@ import type {
   LoginCredentials,
   Prompt,
   RagSource,
+  RecordingPause,
   Session,
   SessionDetail,
   Tag,
+  VoiceProfile,
 } from './types';
 
 export function normalizeUrl(input: string) {
@@ -123,6 +125,12 @@ export function createApi(connection: Connection) {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       }),
     detail: (id: string) => request<SessionDetail>(`/sessions/${encodeURIComponent(id)}`),
+    profiles: () => request<{ profiles: VoiceProfile[] }>('/profiles'),
+    updateSpeaker: (id: string, clusterId: string, payload: { label: string; role?: string; profile_id?: string | null }) =>
+      request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/speakers/${encodeURIComponent(clusterId)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, remember: false }),
+      }),
     prompts: () => request<{ prompts: Prompt[] }>('/prompts'),
     analyze: (id: string, templateKey: string) => request(`/sessions/${encodeURIComponent(id)}/analyses`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -155,7 +163,7 @@ export function createApi(connection: Connection) {
       }),
     deleteChat: (id: string) => request(`/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     ragSources: () => request<{ retrieval: boolean; mode: string; sources: RagSource[] }>('/rag/sources'),
-    uploadStart: (meta: { filename: string; size: number; title?: string; language?: string; speakers?: number; auto_analyze?: boolean }) =>
+    uploadStart: (meta: { filename: string; size: number; title?: string; language?: string; speakers?: number; auto_analyze?: boolean; recording_pauses?: RecordingPause[] }) =>
       request<{ upload_id: string; session_id: string }>('/uploads', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(meta),
       }),

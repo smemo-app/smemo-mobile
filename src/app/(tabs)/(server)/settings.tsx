@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { Button, ErrorNotice, Input, Screen } from '@/components/ui';
+import { RecordingCheckSettings } from '@/components/recording-check-settings';
 import { Icon } from '@/components/icon';
 import { useConnection } from '@/lib/connection';
 import { errorMessage } from '@/lib/types';
@@ -51,6 +52,9 @@ export default function SettingsScreen() {
     <Button title={changed || !configured ? 'Prüfen und verbinden' : 'Verbindung prüfen'} icon="server" onPress={connect} busy={busy} testID="connect-server" />
     {verified && !changed && <Button title="Zu deinen Gesprächen" icon="arrow" variant="secondary" onPress={() => router.navigate('/')} />}
     <View style={{ flexDirection: 'row', gap: space.sm, paddingTop: space.xs }}><Icon name="shield" color={c.muted} /><Text style={[type.subhead, { color: c.muted, flex: 1 }]}>Token und Anmeldesitzung liegen im geschützten Gerätespeicher. Dein Passwort wird nicht gespeichert.</Text></View>
+    <RecordingCheckSettings />
+    <Button title="App-Tutorial" variant="secondary" icon="play" disabled={busy} testID="open-tutorial"
+      onPress={() => router.push({ pathname: '/tutorial', params: { from: 'settings' } })} />
     {configured && <Button title="Verbindung entfernen" variant="ghost" disabled={busy} onPress={async () => {
       try { await disconnect(); setToken(''); setUsername(''); setPassword(''); setTotp(''); setVerified(false); setError(''); }
       catch (e) { setError(errorMessage(e)); }

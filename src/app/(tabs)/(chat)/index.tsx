@@ -1,10 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { Stack, router, useFocusEffect } from 'expo-router';
-import { contentStyle, EmptyState, ErrorNotice, IconButton, Loading } from '@/components/ui';
+import { Button, Chip, FavoriteButton, contentStyle, EmptyState, ErrorNotice, IconButton, Loading } from '@/components/ui';
 import { Icon } from '@/components/icon';
 import { useApi, useConnection } from '@/lib/connection';
+import { searchable } from '@/lib/presentation';
 import { errorMessage, type Chat } from '@/lib/types';
+import { availableTags, clearFilters, hasFilters, matchesMetadata } from '@/lib/list-filters';
 import { radius, size, space, type, usePalette } from '@/theme';
 
 export default function ChatListScreen() {
@@ -17,13 +19,16 @@ export default function ChatListScreen() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
-  const [query, setQuery] = useState('');
-  const [favOnly, setFavOnly] = useState(false);
+  const [filters, setFilters] = useState(clearFilters);
+  const { query, favorites, tag } = filters;
+  const filtered = hasFilters(filters);
+  const tags = useMemo(() => availableTags(chats || []), [chats]);
+  const reset = () => setFilters(clearFilters);
 
   useFocusEffect(useCallback(() => {
     let active = true;
     if (!configured) { setChats(null); setError(''); return; }
-    if (previousApi.current !== api) { setChats(null); previousApi.current = api; }
+    if (previousApi.current !== api) { setChats(null); setFilters(clearFilters); previousApi.current = api; }
     async function load() {
       try {
         const data = await api.chats();
@@ -38,11 +43,13 @@ export default function ChatListScreen() {
   }, [api, configured, refresh]));
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const list = (chats || []).filter(chat => !favOnly || chat.favorite);
-    if (!needle) return list;
-    return list.filter(chat => (chat.title + ' ' + chat.preview).toLowerCase().includes(needle));
-  }, [chats, query, favOnly]);
+    const needle = searchable(filters.query);
+    return (chats || []).filter(item => matchesMetadata(item, filters) &&
+      (!needle || searchable(item.title + ' ' + item.preview).includes(needle)));
+  }, [chats, filters]);
+  const countLabel = chats && (filtered
+    ? visible.length + ' von ' + chats.length + (chats.length === 1 ? ' Chat' : ' Chats')
+    : chats.length + (chats.length === 1 ? ' Chat' : ' Chats'));
 
   async function toggleFavorite(chat: Chat) {
     try {
@@ -81,40 +88,46 @@ export default function ChatListScreen() {
       refreshControl={<RefreshControl refreshing={refreshing && configured} onRefresh={() => { setRefreshing(true); setRefresh(n => n + 1); }} tintColor={c.accent} colors={[c.accent]} />}
       ListHeaderComponent={<View style={{ gap: space.sm }}>
         <ErrorNotice message={error} onRetry={() => setRefresh(n => n + 1)} />
-        {configured && <View style={{ minHeight: size.button, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: space.md, backgroundColor: c.surface, borderRadius: radius.lg }}>
-          <Icon name="search" color={c.muted} />
-          <TextInput value={query} onChangeText={setQuery} accessibilityLabel="Chats suchen" testID="chat-search" placeholder="Chat suchen …" placeholderTextColor={c.muted} returnKeyType="search"
-            style={[type.body, { color: c.text, flex: 1, minHeight: size.button, paddingVertical: space.sm }]} />
-          {!!query && <IconButton label="Suche löschen" icon="close" onPress={() => setQuery('')} />}
-        </View>}
-        {configured && <Pressable accessibilityRole="button" accessibilityState={{ selected: favOnly }} testID="chat-fav-only" onPress={() => setFavOnly(v => !v)}
-          style={{ alignSelf: 'flex-start', paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: favOnly ? c.accent : c.line, backgroundColor: favOnly ? c.tint : 'transparent' }}>
-          <Text style={[type.caption, { color: favOnly ? c.text : c.muted }]}>{(favOnly ? '★' : '☆') + ' Favoriten'}</Text>
-        </Pressable>}
+        {configured && <>
+          <View style={{ minHeight: size.button, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: space.md, backgroundColor: c.surface, borderRadius: radius.lg }}>
+            <Icon name="search" color={c.muted} />
+            <TextInput value={query} onChangeText={query => setFilters({ ...filters, query })} accessibilityLabel="Chats suchen" testID="chat-search" placeholder="Chat suchen …" placeholderTextColor={c.muted} returnKeyType="search"
+              style={[type.body, { color: c.text, flex: 1, minHeight: size.button, paddingVertical: space.sm }]} />
+            {!!query && <IconButton label="Suche löschen" icon="close" onPress={() => setFilters({ ...filters, query: '' })} />}
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.xs }}>
+            <Chip label="Favoriten" testID="chat-fav-only" icon={favorites ? 'starFilled' : 'star'} selected={favorites}
+              onPress={() => setFilters({ ...filters, favorites: !favorites })} />
+            {tags.map(item => <Chip key={item.id} label={item.label} color={item.color} selected={tag === item.id}
+              testID={'chat-tag-filter-' + item.id} onPress={() => setFilters({ ...filters, tag: tag === item.id ? '' : item.id })} />)}
+          </ScrollView>
+          {chats && <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.xs }}>
+            <Text style={[type.caption, { color: c.muted }]}>{countLabel}</Text>
+            {filtered && visible.length > 0 && <Pressable testID="chat-reset" accessibilityRole="button" onPress={reset}
+              style={{ minHeight: size.touch, justifyContent: 'center' }}>
+              <Text style={[type.subhead, { color: c.accent }]}>Filter zurücksetzen</Text>
+            </Pressable>}
+          </View>}
+        </>}
       </View>}
       ListEmptyComponent={!configured ? <EmptyState title="Server verbinden" message="Verbinde die App mit deinem Smemo-Server, um zu chatten." icon="server" />
         : chats === null ? (error ? undefined : <Loading label="Chats werden geladen …" />)
-        : query ? <EmptyState title="Kein passender Chat" message="Versuche einen anderen Suchbegriff." icon="search" />
-        : <EmptyState title="Noch kein Chat" message="Tippe oben auf +, um ein Gespräch mit dem Modell zu beginnen." icon="chat" />}
-      renderItem={({ item }) => <Pressable onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })} onLongPress={() => confirmDelete(item)}
-        accessibilityRole="button" accessibilityLabel={item.title || 'Chat'} testID={'chat-' + item.id}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: space.lg, gap: space.md, borderBottomWidth: 0.5, borderColor: c.line, backgroundColor: pressed ? c.inset : 'transparent' })}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Favorit" testID={'chat-fav-' + item.id} hitSlop={8}
-          onPress={() => { void toggleFavorite(item); }} style={{ padding: space.xxs }}>
-          <Text style={{ fontSize: 18, color: item.favorite ? c.accent : c.muted }}>{item.favorite ? '★' : '☆'}</Text>
-        </Pressable>
-        <View style={{ width: size.avatar, height: size.avatar, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: c.tint }}><Icon name="chat" color={c.accent} /></View>
-        <View style={{ flex: 1, gap: space.xs }}>
-          <Text numberOfLines={1} style={[type.headline, { color: c.text }]}>{item.title || 'Neuer Chat'}</Text>
-          <Text numberOfLines={1} style={[type.caption, { color: c.muted }]}>{item.preview || 'Noch keine Nachricht'}</Text>
-          {!!(item.tags && item.tags.length) && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }}>
-            {item.tags!.map(tag => <View key={tag.id} style={{ paddingHorizontal: space.xs, borderRadius: radius.pill, backgroundColor: tag.color }}>
-              <Text style={[type.caption, { color: '#0b1220', fontWeight: '700' }]}>{tag.label}</Text>
-            </View>)}
+        : filtered ? <EmptyState title="Kein passender Chat" message="Ändere deine Suche oder die Filter." icon="search">
+            <Button testID="chat-reset" title="Alle Chats anzeigen" variant="ghost" onPress={reset} />
+          </EmptyState>
+        : <EmptyState title="Noch kein Chat" message="Tippe oben auf +, um einen Chat zu starten." icon="chat" />}
+      renderItem={({ item }) => <View style={{ flexDirection: 'row', alignItems: 'center', borderBottomWidth: 0.5, borderColor: c.line }}>
+        <Pressable onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })} onLongPress={() => confirmDelete(item)}
+          accessibilityRole="button" accessibilityLabel={item.title || 'Chat'} testID={'chat-' + item.id}
+          style={({ pressed }) => ({ flex: 1, paddingVertical: space.md, gap: space.xxs, backgroundColor: pressed ? c.inset : 'transparent' })}>
+          <Text numberOfLines={2} style={[type.headline, { color: c.text }]}>{item.title || 'Neuer Chat'}</Text>
+          <Text numberOfLines={1} style={[type.subhead, { color: c.muted }]}>{item.preview || 'Noch keine Nachricht'}</Text>
+          {!!item.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }}>
+            {item.tags.map(tag => <Chip key={tag.id} label={tag.label} color={tag.color} />)}
           </View>}
-        </View>
+        </Pressable>
+        <FavoriteButton favorite={!!item.favorite} label={'Favorit · ' + (item.title || 'Neuer Chat')} testID={'chat-fav-' + item.id} onPress={() => { void toggleFavorite(item); }} />
         <IconButton label="Chat löschen" icon="trash" onPress={() => confirmDelete(item)} testID={'chat-delete-' + item.id} />
-      </Pressable>}
-      ListFooterComponent={chats && chats.length > 0 ? <View style={{ paddingVertical: space.xl, gap: space.xs, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}><Icon name="shield" size={size.smallIcon} color={c.muted} /><Text style={[type.caption, { color: c.muted }]}>Chats werden verschlüsselt gespeichert.</Text></View> : undefined} />
+      </View>} />
   </>;
 }
