@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { createApi, normalizeUrl } from './api';
-import type { Connection } from './types';
+import { createApi, normalizeUrl, upgradeServerUrl } from './api';
+import type { Connection, LoginCredentials } from './types';
 
 const storageKey = 'smemo.connection.v1';
 const initial: Connection = {
@@ -14,7 +14,7 @@ type Context = {
   connection: Connection;
   ready: boolean;
   configured: boolean;
-  save: (value: Connection) => Promise<void>;
+  save: (value: Connection, credentials?: LoginCredentials) => Promise<void>;
   disconnect: () => Promise<void>;
 };
 const ConnectionContext = createContext<Context | null>(null);
@@ -31,7 +31,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         if (stored && mounted) {
           const parsed = JSON.parse(stored);
           if (typeof parsed.token === 'string') {
-            setConnection({ url: normalizeUrl(parsed.url), token: parsed.token });
+            setConnection({ url: upgradeServerUrl(parsed.url, initial.url), token: parsed.token,
+              username: typeof parsed.username === 'string' ? parsed.username : undefined,
+              sessionToken: typeof parsed.sessionToken === 'string' ? parsed.sessionToken : undefined,
+              csrfToken: typeof parsed.csrfToken === 'string' ? parsed.csrfToken : undefined });
             setConfigured(true);
           }
         }
@@ -41,8 +44,12 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     return () => { mounted = false; };
   }, []);
 
-  async function save(value: Connection) {
-    const next = { url: normalizeUrl(value.url), token: value.token.trim() };
+  async function save(value: Connection, credentials?: LoginCredentials) {
+    let next: Connection = { url: normalizeUrl(value.url), token: value.token.trim(), username: value.username?.trim() };
+    if (credentials) next = await createApi(next).login(credentials);
+    else if (next.url === connection.url && next.token === connection.token && next.username === connection.username) {
+      next = { ...next, sessionToken: connection.sessionToken, csrfToken: connection.csrfToken };
+    }
     await createApi(next).verify();
     if (Platform.OS !== 'web') {
       await SecureStore.setItemAsync(storageKey, JSON.stringify(next), {

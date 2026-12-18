@@ -6,7 +6,7 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 
 ## Enthalten
 
-- Server-Adresse eingeben und den API-Token an einem geschützten Endpunkt prüfen.
+- Server-Adresse und Zugangs-Token eingeben; mit Benutzername, Passwort und optionalem 2FA-Code anmelden.
 - Verbindung im iOS-Schlüsselbund bzw. Android SecureStore speichern.
 - Meetings auflisten, Transkripte mit Sprecherlabels lesen und Verarbeitungsstatus verfolgen.
 - Mikrofonaufnahme als M4A, Datei-Import und Multipart-Upload an `/api/sessions`.
@@ -102,8 +102,9 @@ https://github.com/smemo-app/smemo-mobile/releases/latest/download/Smemo-android
 
 Installation auf dem Telefon: Datei öffnen und „Trotzdem installieren" bzw.
 „Installation aus dieser Quelle zulassen" bestätigen (Android fragt einmal je
-Dateimanager/Browser). Danach in der App **Server-Adresse** und **API-Token**
-eintragen – der Token steht auf dem Server in der `.env` (`SMEMO_API_TOKEN`).
+Dateimanager/Browser). Danach in der App **Server-Adresse**, **Zugangs-Token**,
+**Benutzername** und **Passwort** eintragen. Den gemeinsamen Zugangs-Token und
+das Benutzerkonto erhältst du vom Server-Administrator.
 
 Wichtig zu wissen:
 
@@ -163,9 +164,16 @@ Den Token anzeigen und in der App eingeben:
 ./scripts/podman.sh token
 ```
 
-Die App verwendet den gemeinsamen API-Token. Im Mehrbenutzer-Betrieb entspricht
-dies dem vom Backend vorgesehenen Administrator-Zugang per Token. Eine Anmeldung
-mit Benutzername und Passwort ist in dieser App-Version noch nicht enthalten.
+Die native App unterstützt die reguläre Benutzeranmeldung: Unter „Verbindung“
+HTTPS-Adresse, gemeinsamen Zugangs-Token, Benutzername und Passwort eintragen.
+Bei aktivierter Zwei-Faktor-Authentifizierung zusätzlich den aktuellen Code angeben.
+Token und Anmeldesitzung werden im SecureStore gespeichert; das Passwort wird nicht
+gespeichert. Nach Ablauf der Sitzung erneut mit dem Passwort anmelden.
+
+Ein normales Benutzerkonto genügt; der Server kann `SMEMO_BREAK_GLASS=false`
+beibehalten. Die Sitzung wird auch bei fortsetzbaren Uploads und Chat-Streaming
+verwendet. Bei älteren Servern ohne Benutzerkonten bleibt der Benutzername leer.
+Die Web-Vorschau unterstützt die native Übernahme des Sitzungscookies nicht.
 
 | Umgebung | Server-Adresse |
 | --- | --- |

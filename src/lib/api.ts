@@ -8,6 +8,7 @@ import type {
   ChatSkill,
   ChatStreamEvent,
   Connection,
+  LoginCredentials,
   Prompt,
   RagSource,
   Session,
@@ -26,15 +27,34 @@ export function normalizeUrl(input: string) {
   return url.origin;
 }
 
+export function upgradeServerUrl(input: string, preferred: string) {
+  const current = normalizeUrl(input);
+  try {
+    const previous = new URL(current);
+    const next = new URL(normalizeUrl(preferred));
+    // Replace the former WLAN test bridge only for the same configured server.
+    if (previous.protocol === 'http:' && previous.port === '8082' &&
+        next.protocol === 'https:' && previous.hostname === next.hostname) return next.origin;
+  } catch { /* No valid preferred endpoint: preserve the saved server. */ }
+  return current;
+}
+
 export function createApi(connection: Connection) {
-  async function request<T>(path: string, init: RequestInit = {}, timeout = 20_000): Promise<T> {
+  function authHeaders(input?: HeadersInit) {
+    const headers = new Headers(input);
+    if (connection.token) headers.set('X-API-Token', connection.token);
+    if (connection.sessionToken) headers.set('Authorization', `Bearer ${connection.sessionToken}`);
+    if (connection.csrfToken) headers.set('X-CSRF-Token', connection.csrfToken);
+    return headers;
+  }
+
+  async function request<T>(path: string, init: RequestInit = {}, timeout = 20_000, inspect?: (response: Response) => void): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const headers = new Headers(init.headers);
-      if (connection.token) headers.set('X-API-Token', connection.token);
+      const headers = authHeaders(init.headers);
       const response = await fetch(`${connection.url}/api${path}`, {
-        ...init, headers, signal: controller.signal,
+        ...init, headers, credentials: 'omit', redirect: 'error', signal: controller.signal,
       }).catch(error => {
         // Expo's native fetch can reject with Error (not just TypeError).
         // Translate transport errors here, before handling HTTP/API errors.
@@ -42,10 +62,15 @@ export function createApi(connection: Connection) {
         throw new Error('Server nicht erreichbar. Adresse und Netzwerkverbindung prüfen.');
       });
       if (!response.ok) {
-        if (response.status === 401) throw new Error('Der API-Token ist ungültig. Bitte die Verbindung prüfen.');
+        if ([502, 503, 504].includes(response.status) ||
+            (response.status === 404 && !response.headers.get('Content-Type')?.includes('application/json'))) {
+          throw new Error('Der Server ist vorübergehend nicht verfügbar. Bitte erneut versuchen.');
+        }
+        if (response.status === 401 && path !== '/auth/login') throw new Error('Anmeldung erforderlich oder abgelaufen. Bitte Token und Benutzeranmeldung unter Server prüfen.');
         const payload = await response.json().catch(() => ({}));
         throw new Error(typeof payload.detail === 'string' ? payload.detail : `Serverfehler (${response.status}).`);
       }
+      inspect?.(response);
       if (response.status === 204) return undefined as T;
       return await response.json() as T;
     } catch (error) {
@@ -60,6 +85,21 @@ export function createApi(connection: Connection) {
   }
 
   return {
+    login: async (credentials: LoginCredentials): Promise<Connection> => {
+      let sessionToken = '';
+      const result = await request<{ csrf_token: string }>('/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(credentials),
+      }, 20_000, response => {
+        const cookies = response.headers.getSetCookie?.() ?? [response.headers.get('set-cookie') || ''];
+        for (const cookie of cookies) {
+          const match = cookie.match(/(?:^|,\s*)smemo_sid=([^;,\s]+)/);
+          if (match) sessionToken = match[1];
+        }
+      });
+      if (!sessionToken) throw new Error('Der Server hat keine nutzbare Anmeldesitzung geliefert. Bitte die native App verwenden.');
+      return { ...connection, username: credentials.username.trim(), sessionToken, csrfToken: result.csrf_token };
+    },
     // Test a protected endpoint: /health alone cannot validate the token.
     verify: () => request<{ sessions: Session[] }>('/sessions'),
     sessions: (params?: { tag?: string; favorite?: boolean }) => {
@@ -123,12 +163,11 @@ export function createApi(connection: Connection) {
       request<{ upload_id: string; received: number; size: number; status: string }>(`/uploads/${encodeURIComponent(id)}`),
     uploadChunk: async (id: string, offset: number, bytes: Uint8Array) => {
       const { fetch: expoFetch } = await import('expo/fetch');
-      const headers = new Headers({ 'Content-Type': 'application/octet-stream' });
-      if (connection.token) headers.set('X-API-Token', connection.token);
+      const headers = authHeaders({ 'Content-Type': 'application/octet-stream' });
       const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       const response = await expoFetch(
         `${connection.url}/api/uploads/${encodeURIComponent(id)}/chunk?offset=${offset}`,
-        { method: 'PUT', headers, body: buffer },
+        { method: 'PUT', headers, body: buffer, credentials: 'omit', redirect: 'error' },
       );
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
@@ -152,11 +191,10 @@ export function createApi(connection: Connection) {
       onEvent: (event: ChatStreamEvent) => void,
     ) => {
       const { fetch: expoFetch } = await import('expo/fetch');
-      const headers = new Headers({ 'Content-Type': 'application/json' });
-      if (connection.token) headers.set('X-API-Token', connection.token);
+      const headers = authHeaders({ 'Content-Type': 'application/json' });
       const response = await expoFetch(
         `${connection.url}/api/chats/${encodeURIComponent(id)}/messages/stream`,
-        { method: 'POST', headers, body: JSON.stringify(payload) },
+        { method: 'POST', headers, body: JSON.stringify(payload), credentials: 'omit', redirect: 'error' },
       );
       if (!response.ok || !response.body) {
         const data = await response.json().catch(() => ({}));

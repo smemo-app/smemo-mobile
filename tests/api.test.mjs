@@ -10,10 +10,18 @@ before(async () => {
   server = createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
-    calls.push({ method: request.method, path: request.url, token: request.headers['x-api-token'], body });
+    calls.push({ method: request.method, path: request.url, token: request.headers['x-api-token'], authorization: request.headers.authorization, csrf: request.headers['x-csrf-token'], cookie: request.headers.cookie, body });
     response.setHeader('Content-Type', 'application/json');
     if (request.headers['x-api-token'] !== 'local-test-token') {
       response.writeHead(401).end(JSON.stringify({ detail: 'Unauthorized' }));
+    } else if (request.url === '/api/auth/login') {
+      const input = JSON.parse(body);
+      if (input.username !== 'mobile' || input.password !== 'test-password') {
+        response.writeHead(401).end(JSON.stringify({ detail: 'Benutzername oder Passwort falsch.' }));
+      } else {
+        response.setHeader('Set-Cookie', ['smemo_sid=test-session; HttpOnly; Secure; Path=/', 'smemo_csrf=test-csrf; Secure; Path=/']);
+        response.end(JSON.stringify({ ok: true, csrf_token: 'test-csrf' }));
+      }
     } else if (request.url === '/api/sessions') {
       response.end(JSON.stringify({ sessions: [{ id: 'meeting-1', title: 'Test' }] }));
     } else if (request.url === '/api/sessions/meeting-1/analyses') {
@@ -67,7 +75,33 @@ test('the connection check calls an authenticated endpoint and sends the token a
 });
 
 test('invalid credentials reject the connection', async () => {
-  await assert.rejects(createApi({ url: baseUrl, token: 'wrong' }).verify(), /API-Token ist ungültig/);
+  await assert.rejects(createApi({ url: baseUrl, token: 'wrong' }).verify(), /Anmeldung erforderlich/);
+});
+
+test('user login returns a bearer session without retaining the password', async () => {
+  const connection = await createApi({ url: baseUrl, token: 'local-test-token' }).login({ username: 'mobile', password: 'test-password' });
+  assert.equal(connection.username, 'mobile');
+  assert.equal(connection.sessionToken, 'test-session');
+  assert.equal(connection.csrfToken, 'test-csrf');
+  assert.equal('password' in connection, false);
+  await createApi(connection).verify();
+  assert.equal(calls.at(-1).authorization, 'Bearer test-session');
+  assert.equal(calls.at(-1).cookie, undefined);
+  await createApi(connection).analyze('meeting-1', 'summary');
+  assert.equal(calls.at(-1).csrf, 'test-csrf');
+});
+
+test('failed logins retain the useful server message', async () => {
+  await assert.rejects(createApi({ url: baseUrl, token: 'local-test-token' }).login({ username: 'mobile', password: 'wrong' }), /Benutzername oder Passwort falsch/);
+});
+
+test('credentials are omitted from cookies and never follow redirects', async t => {
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.redirect, 'error');
+    return new Response(JSON.stringify({ sessions: [] }));
+  });
+  await createApi({ url: baseUrl, token: 'local-test-token', sessionToken: 'test-session' }).verify();
 });
 
 test('native connection failures show a useful message without Java transport details', async t => {
@@ -77,6 +111,11 @@ test('native connection failures show a useful message without Java transport de
   await assert.rejects(createApi({ url: baseUrl, token: 'local-test-token' }).verify(), {
     message: 'Server nicht erreichbar. Adresse und Netzwerkverbindung prüfen.',
   });
+});
+
+test('proxy outages show a retryable message and preserve JSON not-found details', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('404 page not found', { status: 404 }));
+  await assert.rejects(createApi({ url: baseUrl, token: 'local-test-token' }).verify(), /vorübergehend nicht verfügbar/);
 });
 
 test('analysis creation uses the existing backend contract', async () => {
