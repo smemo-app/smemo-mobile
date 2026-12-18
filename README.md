@@ -10,7 +10,7 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 - Aufnahme-Check mit einstellbarem Intervall und automatischem Sichern ohne Bestätigung.
 - Pause und Fortsetzen innerhalb einer Aufnahme mit verschlüsseltem Pausenprotokoll auf dem Server.
 - Personen und Rollen zu Stimmen zuweisen, optional mit eigenen vorhandenen Stimmprofilen.
-- Server-Adresse und Zugangs-Token eingeben; mit Benutzername, Passwort und optionalem 2FA-Code anmelden.
+- Mit Server-Adresse, Benutzername, Passwort und optionalem 2FA-Code anmelden.
 - Verbindung im iOS-Schlüsselbund bzw. Android SecureStore speichern.
 - Meetings auflisten, Transkripte mit Sprecherlabels lesen und Verarbeitungsstatus verfolgen.
 - Mikrofonaufnahme als M4A, Datei-Import und Multipart-Upload an `/api/sessions`.
@@ -106,9 +106,9 @@ https://github.com/smemo-app/smemo-mobile/releases/latest/download/Smemo-android
 
 Installation auf dem Telefon: Datei öffnen und „Trotzdem installieren" bzw.
 „Installation aus dieser Quelle zulassen" bestätigen (Android fragt einmal je
-Dateimanager/Browser). Danach in der App **Server-Adresse**, **Zugangs-Token**,
-**Benutzername** und **Passwort** eintragen. Den gemeinsamen Zugangs-Token und
-das Benutzerkonto erhältst du vom Server-Administrator.
+Dateimanager/Browser). Danach unter **Verbindung** die **Server-Adresse**, den
+**Benutzernamen** und das **Passwort** des Smemo-Kontos eintragen. Falls aktiviert,
+den aktuellen **2FA-Code** ergänzen und auf **Anmelden** tippen.
 
 Wichtig zu wissen:
 
@@ -159,24 +159,15 @@ Development-Build mit Dev-Launcher.
 
 ## Verbindung zum installierten Backend
 
-Das Fedora-Setup ist zunächst auf `127.0.0.1:8080` beschränkt und tokenpflichtig.
-Der API-Token gehört **nicht** in `EXPO_PUBLIC_*`, JavaScript, EAS-Konfiguration oder Git.
-Den Token anzeigen und in der App eingeben:
+Unter **Verbindung** die HTTPS-Adresse des Servers und die Anmeldedaten der
+Smemo-Web-App eingeben. Ein normales Benutzerkonto genügt. Bei aktivierter
+Zwei-Faktor-Authentifizierung zusätzlich den aktuellen Code eingeben. Mit
+**Anmelden** öffnen sich die Optionen zum Prüfen der Verbindung und zu den Gesprächen.
 
-```bash
-# Im Projektstamm
-./scripts/podman.sh token
-```
-
-Die native App unterstützt die reguläre Benutzeranmeldung: Unter „Verbindung“
-HTTPS-Adresse, gemeinsamen Zugangs-Token, Benutzername und Passwort eintragen.
-Bei aktivierter Zwei-Faktor-Authentifizierung zusätzlich den aktuellen Code angeben.
-Token und Anmeldesitzung werden im SecureStore gespeichert; das Passwort wird nicht
-gespeichert. Nach Ablauf der Sitzung erneut mit dem Passwort anmelden.
-
-Ein normales Benutzerkonto genügt; der Server kann `SMEMO_BREAK_GLASS=false`
-beibehalten. Die Sitzung wird auch bei fortsetzbaren Uploads und Chat-Streaming
-verwendet. Bei älteren Servern ohne Benutzerkonten bleibt der Benutzername leer.
+Die native App speichert die Sitzung im SecureStore. Sie verwendet diese auch
+für fortsetzbare Uploads und Chat-Streaming. Passwort und Einmalcode werden
+nicht gespeichert. Nach Ablauf der Sitzung erneut anmelden. **Abmelden** entfernt
+die Sitzung auf diesem Gerät und beendet sie bei erreichbarem Server.
 Die Web-Vorschau unterstützt die native Übernahme des Sitzungscookies nicht.
 
 | Umgebung | Server-Adresse |

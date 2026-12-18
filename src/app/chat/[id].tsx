@@ -372,11 +372,10 @@ function MessageBubble({ message }: { message: ChatMessage }) {
 
 function AttachmentView({ attachment }: { attachment: ChatAttachment }) {
   const c = usePalette();
-  const { connection: { url, token, sessionToken } } = useConnection();
+  const { connection: { url, sessionToken } } = useConnection();
   const uri = url.replace(/\/+$/, '') + attachment.url;
   if (attachment.kind === 'image') {
     const headers: Record<string, string> = {};
-    if (token) headers['X-API-Token'] = token;
     if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
     return <Image source={{ uri, headers }} accessibilityLabel={attachment.filename}
       style={{ width: 200, height: 200, borderRadius: radius.md, backgroundColor: c.inset }} resizeMode="cover" />;

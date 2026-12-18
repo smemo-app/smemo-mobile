@@ -18,6 +18,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     'expo-secure-store',
     'expo-asset',
     'expo-system-ui',
+    ['expo-splash-screen', {
+      image: './assets/splash-icon.png',
+      imageWidth: 168,
+      backgroundColor: '#FFFFFF',
+      resizeMode: 'contain',
+    }],
     ['expo-audio', { microphonePermission: 'Smemo benötigt dein Mikrofon, um Gespräche aufzunehmen.', enableBackgroundRecording: false, enableBackgroundPlayback: false }],
     ['expo-build-properties', { android: { usesCleartextTraffic: developmentHttp } }],
   ];
@@ -40,6 +46,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: 'com.singular2635.smemo',
+      adaptiveIcon: config.android?.adaptiveIcon,
       permissions: ['RECORD_AUDIO'],
       versionCode,
     },

@@ -1,4 +1,4 @@
-export type Connection = { url: string; token: string; username?: string; sessionToken?: string; csrfToken?: string };
+export type Connection = { url: string; username?: string; sessionToken?: string; csrfToken?: string };
 export type LoginCredentials = { username: string; password: string; totp?: string };
 
 export type Session = {

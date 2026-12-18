@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { RecordingCheckSettings } from '@/components/recording-check-settings';
+import { SmemoLogo } from '@/components/smemo-logo';
 import { useRecordingCheck } from '@/lib/recording-check-preferences';
 import { Icon } from '@/components/icon';
 import { Button, ErrorNotice, Screen } from '@/components/ui';
@@ -12,9 +13,9 @@ import { motion, radius, size, space, type, usePalette } from '@/theme';
 
 const steps = [
   {
-    icon: 'server', title: 'Smemo verbinden',
-    body: 'Öffne „Verbindung“ und gib die HTTPS-Adresse deines Servers und den Zugangs-Token ein. Melde dich mit Benutzername, Passwort und gegebenenfalls 2FA-Code (TOTP) an.',
-    hintIcon: 'shield', hint: 'Tippe auf „Prüfen und verbinden“. Smemo speichert dein Passwort nicht.',
+    icon: 'logo', title: 'Bei Smemo anmelden',
+    body: 'Gib unter „Verbindung“ die HTTPS-Adresse deines Servers, deinen Benutzernamen und dein Passwort ein. Falls du die Zwei-Faktor-Anmeldung nutzt, ergänze den aktuellen 2FA-Code.',
+    hintIcon: 'shield', hint: 'Tippe auf „Anmelden“. Du verwendest dasselbe Konto wie in der Web-App.',
   },
   {
     icon: 'mic', title: 'Aufnehmen oder importieren',
@@ -54,7 +55,7 @@ export default function TutorialScreen() {
   const blocked = busy || savingInterval;
   const last = index === steps.length - 1;
   const replay = from === 'settings';
-  const finishTitle = replay ? 'Zurück zur Verbindung' : configured ? 'Zu den Gesprächen' : 'Server verbinden';
+  const finishTitle = replay ? 'Zurück zur Verbindung' : configured ? 'Zu den Gesprächen' : 'Zur Anmeldung';
   const violet = step.icon === 'sparkle' || step.icon === 'chat';
   const accent = violet ? c.violet : c.accent;
 
@@ -96,7 +97,7 @@ export default function TutorialScreen() {
       </View>
     </View>
     <Animated.View entering={reduced ? undefined : FadeIn.duration(motion.feedback)} style={{ flexGrow: 1, gap: space.lg, justifyContent: 'center' }}>
-      {step.icon !== 'clock' && <View style={{ width: size.record, height: size.record, borderRadius: radius.hero, alignItems: 'center', justifyContent: 'center',
+      {step.icon === 'logo' ? <SmemoLogo variant="tutorial" /> : step.icon !== 'clock' && <View style={{ width: size.record, height: size.record, borderRadius: radius.hero, alignItems: 'center', justifyContent: 'center',
         backgroundColor: step.icon === 'mic' ? c.hero : violet ? c.violetTint : c.tint }}>
         <Icon name={step.icon} color={step.icon === 'mic' ? c.heroAccent : accent} size={space.huge} />
       </View>}

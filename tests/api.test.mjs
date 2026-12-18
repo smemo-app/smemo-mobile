@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
-import { createApi, normalizeUrl } from '../src/lib/api.ts';
+import { createApi, normalizeUrl, restoreConnection, verifyAccount } from '../src/lib/api.ts';
 
 let server;
 let baseUrl;
@@ -12,8 +12,8 @@ before(async () => {
     for await (const chunk of request) body += chunk;
     calls.push({ method: request.method, path: request.url, token: request.headers['x-api-token'], authorization: request.headers.authorization, csrf: request.headers['x-csrf-token'], cookie: request.headers.cookie, body });
     response.setHeader('Content-Type', 'application/json');
-    if (request.headers['x-api-token'] !== 'local-test-token') {
-      response.writeHead(401).end(JSON.stringify({ detail: 'Unauthorized' }));
+    if (request.headers['x-api-token'] !== undefined) {
+      response.writeHead(400).end(JSON.stringify({ detail: 'Unauthorized' }));
     } else if (request.url === '/api/auth/login') {
       const input = JSON.parse(body);
       if (input.username !== 'mobile' || input.password !== 'test-password') {
@@ -22,6 +22,10 @@ before(async () => {
         response.setHeader('Set-Cookie', ['smemo_sid=test-session; HttpOnly; Secure; Path=/', 'smemo_csrf=test-csrf; Secure; Path=/']);
         response.end(JSON.stringify({ ok: true, csrf_token: 'test-csrf' }));
       }
+    } else if (request.headers.authorization !== 'Bearer test-session') {
+      response.writeHead(401).end(JSON.stringify({ detail: 'Unauthorized' }));
+    } else if (request.url === '/api/auth/logout') {
+      response.end(JSON.stringify({ ok: true }));
     } else if (request.url === '/api/sessions') {
       response.end(JSON.stringify({ sessions: [{ id: 'meeting-1', title: 'Test' }] }));
     } else if (request.url === '/api/sessions/meeting-1/analyses') {
@@ -65,21 +69,24 @@ before(async () => {
 });
 after(() => new Promise(resolve => server.close(resolve)));
 
-test('the connection check calls an authenticated endpoint and sends the token as a header', async () => {
-  const result = await createApi({ url: baseUrl, token: 'local-test-token' }).verify();
+test('the connection check uses the account session only', async () => {
+  const result = await createApi({ url: baseUrl, sessionToken: 'test-session' }).verify();
   assert.equal(result.sessions[0].id, 'meeting-1');
   const call = calls.at(-1);
   assert.equal(call.path, '/api/sessions');
-  assert.equal(call.token, 'local-test-token');
+  assert.equal(call.token, undefined);
+  assert.equal(call.authorization, 'Bearer test-session');
   assert.equal(call.method, 'GET');
 });
 
 test('invalid credentials reject the connection', async () => {
-  await assert.rejects(createApi({ url: baseUrl, token: 'wrong' }).verify(), /Anmeldung erforderlich/);
+  await assert.rejects(createApi({ url: baseUrl, sessionToken: 'wrong' }).verify(), /Anmeldung erforderlich/);
 });
 
 test('user login returns a bearer session without retaining the password', async () => {
-  const connection = await createApi({ url: baseUrl, token: 'local-test-token' }).login({ username: 'mobile', password: 'test-password' });
+  const connection = await createApi({ url: baseUrl, sessionToken: 'test-session' }).login({ username: 'mobile', password: 'test-password' });
+  assert.equal(calls.at(-1).authorization, undefined);
+  assert.equal(calls.at(-1).token, undefined);
   assert.equal(connection.username, 'mobile');
   assert.equal(connection.sessionToken, 'test-session');
   assert.equal(connection.csrfToken, 'test-csrf');
@@ -91,8 +98,54 @@ test('user login returns a bearer session without retaining the password', async
   assert.equal(calls.at(-1).csrf, 'test-csrf');
 });
 
+test('migration discards the shared key and keeps sessions only for the same account origin', () => {
+  const current = { url: baseUrl, username: 'mobile', sessionToken: 'session', csrfToken: 'csrf' };
+  const legacy = JSON.stringify({ ...current, token: 'obsolete', password: 'secret', totp: '123456' });
+  assert.deepEqual(restoreConnection(legacy, baseUrl), current);
+  assert.deepEqual(restoreConnection(JSON.stringify(current), baseUrl), current);
+  assert.deepEqual(restoreConnection(JSON.stringify({ url: baseUrl, token: 'old' }), baseUrl), { url: baseUrl });
+  const bridge = JSON.stringify({ ...current, url: 'http://smemo.test:8082' });
+  assert.deepEqual(restoreConnection(bridge, 'https://smemo.test'), { url: 'https://smemo.test', username: 'mobile' });
+});
+
+test('login submits only the account and optional code, verifies the session and supports logout', async () => {
+  const input = { username: ' mobile ', password: 'test-password', totp: ' 123456 ' };
+  const current = await verifyAccount({ url: baseUrl }, baseUrl + '/', input);
+  const login = calls.at(-2);
+  assert.equal(login.path, '/api/auth/login');
+  assert.equal(login.authorization, undefined);
+  assert.deepEqual(JSON.parse(login.body), { username: 'mobile', password: 'test-password', totp: '123456' });
+  assert.deepEqual(current, { url: baseUrl, username: 'mobile', sessionToken: 'test-session', csrfToken: 'test-csrf' });
+  assert.equal(calls.at(-1).path, '/api/sessions');
+  assert.deepEqual(await verifyAccount(current, baseUrl, { username: 'mobile', password: '' }), current);
+  await createApi(current).logout();
+  assert.equal(calls.at(-1).path, '/api/auth/logout');
+  assert.equal(calls.at(-1).authorization, 'Bearer test-session');
+});
+
+test('never forward a session when changing server or account', async () => {
+  const current = { url: baseUrl, username: 'mobile', sessionToken: 'test-session' };
+  const empty = { username: 'mobile', password: '' };
+  const count = calls.length;
+  await assert.rejects(verifyAccount(current, 'https://another.test', empty), /Passwort/);
+  await assert.rejects(verifyAccount(current, baseUrl, { ...empty, username: 'another' }), /Passwort/);
+  await assert.rejects(verifyAccount(current, baseUrl, { ...empty, username: ' ' }), /Benutzernamen/);
+  await assert.rejects(verifyAccount({ url: baseUrl }, baseUrl, empty), /Passwort/);
+  assert.equal(calls.length, count);
+});
+
+test('a 2FA challenge keeps the login prompt instead of reporting an expired session', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ detail: '2FA-Code erforderlich.' }), { status: 401 }));
+  await assert.rejects(verifyAccount({ url: baseUrl }, baseUrl, { username: 'mobile', password: 'test' }), /2FA-Code erforderlich/);
+});
+
+test('login explains rate limits', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 429 }));
+  await assert.rejects(createApi({ url: baseUrl }).login({ username: 'mobile', password: 'test' }), /warte/);
+});
+
 test('failed logins retain the useful server message', async () => {
-  await assert.rejects(createApi({ url: baseUrl, token: 'local-test-token' }).login({ username: 'mobile', password: 'wrong' }), /Benutzername oder Passwort falsch/);
+  await assert.rejects(createApi({ url: baseUrl, sessionToken: 'test-session' }).login({ username: 'mobile', password: 'wrong' }), /Benutzername oder Passwort falsch/);
 });
 
 test('credentials are omitted from cookies and never follow redirects', async t => {
@@ -101,25 +154,25 @@ test('credentials are omitted from cookies and never follow redirects', async t 
     assert.equal(init.redirect, 'error');
     return new Response(JSON.stringify({ sessions: [] }));
   });
-  await createApi({ url: baseUrl, token: 'local-test-token', sessionToken: 'test-session' }).verify();
+  await createApi({ url: baseUrl, sessionToken: 'test-session' }).verify();
 });
 
 test('native connection failures show a useful message without Java transport details', async t => {
   t.mock.method(globalThis, 'fetch', async () => {
     throw new Error('fetch failed: java.net.ConnectException: Failed to connect');
   });
-  await assert.rejects(createApi({ url: baseUrl, token: 'local-test-token' }).verify(), {
+  await assert.rejects(createApi({ url: baseUrl, sessionToken: 'test-session' }).verify(), {
     message: 'Server nicht erreichbar. Adresse und Netzwerkverbindung prüfen.',
   });
 });
 
 test('proxy outages show a retryable message and preserve JSON not-found details', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response('404 page not found', { status: 404 }));
-  await assert.rejects(createApi({ url: baseUrl, token: 'local-test-token' }).verify(), /vorübergehend nicht verfügbar/);
+  await assert.rejects(createApi({ url: baseUrl, sessionToken: 'test-session' }).verify(), /vorübergehend nicht verfügbar/);
 });
 
 test('analysis creation uses the existing backend contract', async () => {
-  await createApi({ url: baseUrl, token: 'local-test-token' }).analyze('meeting-1', 'summary');
+  await createApi({ url: baseUrl, sessionToken: 'test-session' }).analyze('meeting-1', 'summary');
   const call = calls.at(-1);
   assert.equal(call.method, 'POST');
   assert.equal(call.path, '/api/sessions/meeting-1/analyses');
@@ -127,7 +180,7 @@ test('analysis creation uses the existing backend contract', async () => {
 });
 
 test('server errors remain visible and path segments are encoded', async () => {
-  await assert.rejects(createApi({ url: baseUrl, token: 'local-test-token' }).detail('../wrong'), /Session nicht gefunden/);
+  await assert.rejects(createApi({ url: baseUrl, sessionToken: 'test-session' }).detail('../wrong'), /Session nicht gefunden/);
   assert.equal(calls.at(-1).path, '/api/sessions/..%2Fwrong');
 });
 
@@ -139,7 +192,7 @@ test('connection URLs reject credentials, paths, query tokens and unsupported sc
 });
 
 test('chat creation and messages use the expected backend contract', async () => {
-  const api = createApi({ url: baseUrl, token: 'local-test-token' });
+  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
   const created = await api.createChat({ provider: 'local', model: 'llama3.2:3b' });
   assert.equal(created.chat.id, 'chat-1');
   assert.equal(calls.at(-1).method, 'POST');
@@ -153,7 +206,7 @@ test('chat creation and messages use the expected backend contract', async () =>
 });
 
 test('chat models expose capabilities and chat paths are encoded', async () => {
-  const api = createApi({ url: baseUrl, token: 'local-test-token' });
+  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
   const catalog = await api.chatModels();
   assert.equal(catalog.providers[0].models[0].capabilities[0], 'text');
   assert.equal(calls.at(-1).path, '/api/chat/models');
@@ -163,11 +216,12 @@ test('chat models expose capabilities and chat paths are encoded', async () => {
 });
 
 test('rag sources and chat context use the expected contract', async () => {
-  const api = createApi({ url: baseUrl, token: 'local-test-token' });
+  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
   const sources = await api.ragSources();
   assert.equal(sources.sources[0].id, 'meeting-1');
   assert.equal(calls.at(-1).path, '/api/rag/sources');
-  assert.equal(calls.at(-1).token, 'local-test-token');
+  assert.equal(calls.at(-1).token, undefined);
+  assert.equal(calls.at(-1).authorization, 'Bearer test-session');
 
   await api.updateChat('chat-1', { context_session_ids: ['meeting-1'] });
   assert.equal(calls.at(-1).method, 'PATCH');
@@ -181,7 +235,7 @@ test('rag sources and chat context use the expected contract', async () => {
 });
 
 test('tags and favorites use the expected contract', async () => {
-  const api = createApi({ url: baseUrl, token: 'local-test-token' });
+  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
   const tags = await api.tags();
   assert.equal(tags.tags[0].id, 't1');
   assert.equal(calls.at(-1).path, '/api/tags');
@@ -201,7 +255,7 @@ test('tags and favorites use the expected contract', async () => {
 });
 
 test('resumable upload uses the expected contract', async () => {
-  const api = createApi({ url: baseUrl, token: 'local-test-token' });
+  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
   const created = await api.uploadStart({ filename: 'a.wav', size: 10 });
   assert.equal(created.upload_id, 'u1');
   assert.equal(calls.at(-1).method, 'POST');

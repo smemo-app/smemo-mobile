@@ -41,10 +41,45 @@ export function upgradeServerUrl(input: string, preferred: string) {
   return current;
 }
 
+// Read only account fields, including when migrating an older SecureStore entry.
+export function restoreConnection(stored: string, preferred: string): Connection {
+  const data = JSON.parse(stored);
+  const url = upgradeServerUrl(data.url, preferred);
+  const username = typeof data.username === 'string' ? data.username.trim() : '';
+  const result: Connection = username ? { url, username } : { url };
+  if (username && url === normalizeUrl(data.url) && typeof data.sessionToken === 'string' && data.sessionToken) {
+    result.sessionToken = data.sessionToken;
+    if (typeof data.csrfToken === 'string') result.csrfToken = data.csrfToken;
+  }
+  return result;
+}
+
+export async function verifyAccount(current: Connection, address: string, credentials: LoginCredentials): Promise<Connection> {
+  const url = normalizeUrl(address);
+  const username = credentials.username.trim();
+  if (!username) throw new Error('Bitte gib deinen Benutzernamen ein.');
+  const totp = credentials.totp?.trim() || undefined;
+  let next: Connection;
+  if (credentials.password) {
+    next = await createApi({ url }).login({ username, password: credentials.password, totp });
+  } else {
+    if (totp || !current.sessionToken || url !== current.url || username !== current.username) {
+      throw new Error('Bitte gib dein Passwort ein.');
+    }
+    next = { url, username, sessionToken: current.sessionToken, csrfToken: current.csrfToken };
+  }
+  await createApi(next).verify();
+  return next;
+}
+
+function checkAccess(status: number, login = false) {
+  if (status === 401 && !login) throw new Error('Anmeldung erforderlich oder abgelaufen. Melde dich unter „Verbindung“ erneut an.');
+  if (status === 429) throw new Error('Zu viele Anfragen. Bitte warte einen Moment und versuche es erneut.');
+}
+
 export function createApi(connection: Connection) {
   function authHeaders(input?: HeadersInit) {
     const headers = new Headers(input);
-    if (connection.token) headers.set('X-API-Token', connection.token);
     if (connection.sessionToken) headers.set('Authorization', `Bearer ${connection.sessionToken}`);
     if (connection.csrfToken) headers.set('X-CSRF-Token', connection.csrfToken);
     return headers;
@@ -54,7 +89,7 @@ export function createApi(connection: Connection) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const headers = authHeaders(init.headers);
+      const headers = path === '/auth/login' ? new Headers(init.headers) : authHeaders(init.headers);
       const response = await fetch(`${connection.url}/api${path}`, {
         ...init, headers, credentials: 'omit', redirect: 'error', signal: controller.signal,
       }).catch(error => {
@@ -68,7 +103,7 @@ export function createApi(connection: Connection) {
             (response.status === 404 && !response.headers.get('Content-Type')?.includes('application/json'))) {
           throw new Error('Der Server ist vorübergehend nicht verfügbar. Bitte erneut versuchen.');
         }
-        if (response.status === 401 && path !== '/auth/login') throw new Error('Anmeldung erforderlich oder abgelaufen. Bitte Token und Benutzeranmeldung unter Server prüfen.');
+        checkAccess(response.status, path === '/auth/login');
         const payload = await response.json().catch(() => ({}));
         throw new Error(typeof payload.detail === 'string' ? payload.detail : `Serverfehler (${response.status}).`);
       }
@@ -100,9 +135,10 @@ export function createApi(connection: Connection) {
         }
       });
       if (!sessionToken) throw new Error('Der Server hat keine nutzbare Anmeldesitzung geliefert. Bitte die native App verwenden.');
-      return { ...connection, username: credentials.username.trim(), sessionToken, csrfToken: result.csrf_token };
+      return { url: connection.url, username: credentials.username.trim(), sessionToken, csrfToken: result.csrf_token };
     },
-    // Test a protected endpoint: /health alone cannot validate the token.
+    logout: () => request('/auth/logout', { method: 'POST' }),
+    // A public health check cannot verify an account session.
     verify: () => request<{ sessions: Session[] }>('/sessions'),
     sessions: (params?: { tag?: string; favorite?: boolean }) => {
       const query = new URLSearchParams();
@@ -178,6 +214,7 @@ export function createApi(connection: Connection) {
         { method: 'PUT', headers, body: buffer, credentials: 'omit', redirect: 'error' },
       );
       if (!response.ok) {
+        checkAccess(response.status);
         const data = await response.json().catch(() => ({}));
         throw new Error(typeof data.detail === 'string' ? data.detail : `Serverfehler (${response.status}).`);
       }
@@ -205,6 +242,7 @@ export function createApi(connection: Connection) {
         { method: 'POST', headers, body: JSON.stringify(payload), credentials: 'omit', redirect: 'error' },
       );
       if (!response.ok || !response.body) {
+        checkAccess(response.status);
         const data = await response.json().catch(() => ({}));
         throw new Error(typeof data.detail === 'string' ? data.detail : `Serverfehler (${response.status}).`);
       }

@@ -5,6 +5,16 @@ Ergebnisse stehen im Vordergrund. Systemfarben passen die Oberfläche an Hell-
 und Dunkelmodus an; Terrakotta kennzeichnet Aktionen, Petrol und Apricot die
 Aufnahme, Violett die KI-Auswertungen.
 
+## Smemo-Logo
+
+Das S-Mikrofon erscheint als App-Symbol, in der Kopfzeile der Gespräche und
+als Favicon. Auf der Anmeldeseite steht es neben dem Kontostatus. Startbildschirm und Tutorial zeigen das Logo mit Schriftzug.
+Die Vorlagen stammen aus dem Ordner `logo` in `smemo-client`. Die Farbversion
+nutzt `entwurf1.jpg`, Androids einfarbige Symbole nutzen `entwurf2.jpg`.
+Mit ImageMagick 7 lassen sich die mitgelieferten PNGs bei Bedarf über
+`bash scripts/make-icons.sh ../smemo-client/logo` neu exportieren.
+Änderungen am Startbildschirm und App-Symbol erfordern einen neuen nativen Build.
+
 ## Umgesetzte Verbesserungen
 
 - Kompakter Aufnahmebereich und Gesprächslisten mit mehr Platz für Titel.
