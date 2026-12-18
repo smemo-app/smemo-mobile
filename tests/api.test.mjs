@@ -18,6 +18,20 @@ before(async () => {
       response.end(JSON.stringify({ sessions: [{ id: 'meeting-1', title: 'Test' }] }));
     } else if (request.url === '/api/sessions/meeting-1/analyses') {
       response.writeHead(202).end(JSON.stringify({ id: 'analysis-1', status: 'running' }));
+    } else if (request.url === '/api/chat/models') {
+      response.end(JSON.stringify({ default_provider: 'local', providers: [{ name: 'local', available: true, models: [{ id: 'llama3.2:3b', capabilities: ['text'], provider: 'local' }] }], capability_labels: { text: 'Text', vision: 'Bilder' } }));
+    } else if (request.url === '/api/chats' && request.method === 'POST') {
+      response.writeHead(201).end(JSON.stringify({ chat: { id: 'chat-1', title: 'Neuer Chat', skills: [], message_count: 0, preview: '' } }));
+    } else if (request.url === '/api/chats/chat-1/messages' && request.method === 'POST') {
+      response.end(JSON.stringify({
+        chat: { id: 'chat-1', title: 'Hallo', skills: [], message_count: 2, preview: '' },
+        user_message: { id: 'm1', role: 'user', content: 'Hi', attachments: [] },
+        assistant_message: { id: 'm2', role: 'assistant', content: 'Hallo!', attachments: [] },
+      }));
+    } else if (request.url === '/api/chats/chat-1' && request.method === 'DELETE') {
+      response.writeHead(204).end();
+    } else if (request.url === '/api/chats/chat-1') {
+      response.end(JSON.stringify({ chat: { id: 'chat-1', title: 'Test', skills: ['concise'] }, messages: [] }));
     } else {
       response.writeHead(404).end(JSON.stringify({ detail: 'Session nicht gefunden.' }));
     }
@@ -67,4 +81,28 @@ test('connection URLs reject credentials, paths, query tokens and unsupported sc
   for (const url of ['file:///tmp/private', 'https://user:password@example.org', 'https://example.org/api', 'https://example.org?token=secret', 'invalid']) {
     assert.throws(() => normalizeUrl(url));
   }
+});
+
+test('chat creation and messages use the expected backend contract', async () => {
+  const api = createApi({ url: baseUrl, token: 'local-test-token' });
+  const created = await api.createChat({ provider: 'local', model: 'llama3.2:3b' });
+  assert.equal(created.chat.id, 'chat-1');
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).path, '/api/chats');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { provider: 'local', model: 'llama3.2:3b' });
+
+  const sent = await api.sendChatMessage('chat-1', { content: 'Hi', attachments: ['a1'] });
+  assert.equal(sent.assistant_message.content, 'Hallo!');
+  assert.equal(calls.at(-1).path, '/api/chats/chat-1/messages');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { content: 'Hi', attachments: ['a1'] });
+});
+
+test('chat models expose capabilities and chat paths are encoded', async () => {
+  const api = createApi({ url: baseUrl, token: 'local-test-token' });
+  const catalog = await api.chatModels();
+  assert.equal(catalog.providers[0].models[0].capabilities[0], 'text');
+  assert.equal(calls.at(-1).path, '/api/chat/models');
+
+  await api.chat('../wrong').catch(() => {});
+  assert.equal(calls.at(-1).path, '/api/chats/..%2Fwrong');
 });

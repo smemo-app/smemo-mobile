@@ -1,4 +1,16 @@
-import type { AudioFile, Connection, Prompt, Session, SessionDetail } from './types';
+import type {
+  AudioFile,
+  Chat,
+  ChatAttachment,
+  ChatDetail,
+  ChatMessage,
+  ChatModels,
+  ChatSkill,
+  Connection,
+  Prompt,
+  Session,
+  SessionDetail,
+} from './types';
 
 export function normalizeUrl(input: string) {
   const value = input.trim().replace(/\/+$/, '');
@@ -64,6 +76,35 @@ export function createApi(connection: Connection) {
       form.append('language', language);
       form.append('speakers', '0');
       return request<SessionDetail>('/sessions', { method: 'POST', body: form }, 180_000);
+    },
+
+    // --- Chat -------------------------------------------------------------
+    chatModels: () => request<ChatModels>('/chat/models'),
+    chatSkills: () => request<{ skills: ChatSkill[] }>('/chat/skills'),
+    chats: () => request<{ chats: Chat[] }>('/chats'),
+    createChat: (payload: { title?: string; provider?: string; model?: string; skills?: string[] }) =>
+      request<{ chat: Chat }>('/chats', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
+    chat: (id: string) => request<ChatDetail>(`/chats/${encodeURIComponent(id)}`),
+    updateChat: (id: string, payload: { title?: string; provider?: string; model?: string; skills?: string[] }) =>
+      request<{ chat: Chat }>(`/chats/${encodeURIComponent(id)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
+    deleteChat: (id: string) => request(`/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    sendChatMessage: (id: string, payload: { content: string; provider?: string; model?: string; attachments?: string[] }) =>
+      request<{ chat: Chat; user_message: ChatMessage; assistant_message: ChatMessage }>(
+        `/chats/${encodeURIComponent(id)}/messages`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
+        180_000,
+      ),
+    uploadChatAttachment: async (id: string, file: AudioFile) => {
+      const { File } = await import('expo-file-system');
+      const form = new FormData();
+      form.append('file', new File(file.uri), file.name);
+      return request<{ attachment: ChatAttachment }>(
+        `/chats/${encodeURIComponent(id)}/attachments`, { method: 'POST', body: form }, 120_000,
+      );
     },
   };
 }

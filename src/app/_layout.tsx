@@ -18,6 +18,7 @@ function Navigation() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="record" options={{ title: 'Aufnahme', presentation: 'modal' }} />
       <Stack.Screen name="session/[id]" options={{ title: 'Gespräch' }} />
+      <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
       <Stack.Screen name="analysis/[id]" options={{ title: 'Neue Auswertung', presentation: 'formSheet', sheetAllowedDetents: [1], sheetGrabberVisible: true }} />
     </Stack>
   </ThemeProvider>;

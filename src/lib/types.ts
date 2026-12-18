@@ -36,6 +36,62 @@ export type SessionDetail = {
 export type Prompt = { key: string; title: string; description: string };
 export type AudioFile = { uri: string; name: string; mimeType: string; size?: number };
 
+export type Chat = {
+  id: string;
+  title: string;
+  provider: string;
+  model: string;
+  skills: string[];
+  message_count: number;
+  preview: string;
+  created_at: string;
+  updated_at: string;
+};
+export type ChatAttachment = {
+  id: string;
+  kind: string;
+  mime_type: string;
+  filename: string;
+  size_bytes: number;
+  url: string;
+};
+export type ChatMessage = {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  provider: string;
+  model: string;
+  status: string;
+  error: string;
+  attachments: ChatAttachment[];
+  created_at: string;
+};
+export type ChatDetail = { chat: Chat; messages: ChatMessage[] };
+export type ModelInfo = {
+  id: string;
+  strength: string;
+  note: string;
+  capabilities: string[];
+  installed: boolean;
+  provider: string;
+};
+export type ProviderModels = {
+  name: string;
+  type: string;
+  url: string;
+  default_model: string;
+  available: boolean;
+  detail: string;
+  models: ModelInfo[];
+};
+export type ChatModels = {
+  default_provider: string;
+  providers: ProviderModels[];
+  capability_labels: Record<string, string>;
+};
+export type ChatSkill = { key: string; title: string; description: string; source: string };
+
+
 export const activeStatuses = new Set(['queued', 'preparing', 'transcribing', 'diarizing', 'analyzing']);
 export const statusLabels: Record<string, string> = {
   uploaded: 'Hochgeladen', capturing: 'Aufnahme', queued: 'Warteschlange',

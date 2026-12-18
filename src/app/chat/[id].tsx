@@ -1,0 +1,205 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import * as DocumentPicker from 'expo-document-picker';
+import { AnalysisContent } from '@/components/analysis-content';
+import { EmptyState, ErrorNotice, IconButton, Loading } from '@/components/ui';
+import { Icon } from '@/components/icon';
+import { useApi, useConnection } from '@/lib/connection';
+import { errorMessage, type AudioFile, type Chat, type ChatAttachment, type ChatMessage, type ModelInfo, type ProviderModels } from '@/lib/types';
+import { radius, size, space, type, usePalette } from '@/theme';
+
+type Pending = { id: string; filename: string };
+
+export default function ChatDetailScreen() {
+  const c = usePalette();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const api = useApi();
+  const { configured, connection } = useConnection();
+  const listRef = useRef<FlatList<ChatMessage>>(null);
+
+  const [chat, setChat] = useState<Chat | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [capabilityLabels, setCapabilityLabels] = useState<Record<string, string>>({});
+  const [skills, setSkills] = useState<{ key: string; title: string; description: string }[]>([]);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    if (!configured) { setLoading(false); return; }
+    async function load() {
+      try {
+        const [detail, catalog, skillData] = await Promise.all([api.chat(String(id)), api.chatModels(), api.chatSkills()]);
+        if (!active) return;
+        setChat(detail.chat);
+        setMessages(detail.messages);
+        setModels(catalog.providers.flatMap((provider: ProviderModels) => provider.models));
+        setCapabilityLabels(catalog.capability_labels || {});
+        setSkills(skillData.skills);
+        setError('');
+      } catch (e) { if (active) setError(errorMessage(e)); }
+      finally { if (active) setLoading(false); }
+    }
+    void load();
+    return () => { active = false; };
+  }, [api, configured, id]));
+
+  const selected = useMemo(() => models.find(model => model.provider === chat?.provider && model.id === chat?.model) || null, [models, chat]);
+  const vision = !!selected && selected.capabilities.includes('vision');
+
+  async function updateChat(patch: { provider?: string; model?: string; skills?: string[] }) {
+    if (!chat) return;
+    try {
+      const data = await api.updateChat(chat.id, patch);
+      setChat(data.chat);
+      setError('');
+    } catch (e) { setError(errorMessage(e)); }
+  }
+
+  function toggleSkill(key: string) {
+    if (!chat) return;
+    const active = chat.skills.includes(key) ? chat.skills.filter(item => item !== key) : [...chat.skills, key];
+    void updateChat({ skills: active });
+  }
+
+  async function pickAttachment() {
+    if (!chat || !vision) return;
+    const picked = await DocumentPicker.getDocumentAsync({ type: ['image/*'], copyToCacheDirectory: true, multiple: false });
+    if (picked.canceled) return;
+    const asset = picked.assets[0];
+    const file: AudioFile = { uri: asset.uri, name: asset.name, mimeType: asset.mimeType || 'image/png', size: asset.size };
+    try {
+      setError('');
+      const data = await api.uploadChatAttachment(chat.id, file);
+      setPending(list => [...list, { id: data.attachment.id, filename: data.attachment.filename }]);
+    } catch (e) { setError(errorMessage(e)); }
+  }
+
+  async function send() {
+    if (!chat || sending) return;
+    const content = input.trim();
+    if (!content && !pending.length) return;
+    setSending(true);
+    try {
+      const data = await api.sendChatMessage(chat.id, {
+        content,
+        provider: chat.provider,
+        model: chat.model,
+        attachments: pending.map(item => item.id),
+      });
+      setMessages(list => [...list, data.user_message, data.assistant_message]);
+      setChat(data.chat);
+      setInput('');
+      setPending([]);
+      setError('');
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setSending(false); }
+  }
+
+  if (!configured) {
+    return <View style={{ flex: 1, padding: space.xl, backgroundColor: c.bg }}><EmptyState title="Server verbinden" message="Verbinde die App mit deinem Smemo-Server." icon="server" /></View>;
+  }
+  if (loading) return <Loading label="Chat wird geladen …" />;
+
+  const capabilities = selected ? selected.capabilities.map(key => capabilityLabels[key] || key).join(', ') : '';
+
+  return <>
+    <Stack.Screen options={{ title: chat?.title || 'Chat' }} />
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 96 : 0}>
+      <FlatList ref={listRef} style={{ flex: 1 }} contentContainerStyle={{ padding: space.lg, gap: space.md }} keyboardShouldPersistTaps="handled" data={messages}
+        keyExtractor={item => item.id} testID="chat-messages"
+        ListHeaderComponent={<ErrorNotice message={error} />}
+        ListEmptyComponent={!error ? <EmptyState title="Neuer Chat" message="Schreibe die erste Nachricht – das Modell antwortet verschlüsselt gespeichert." icon="chat" /> : undefined}
+        renderItem={({ item }) => <MessageBubble message={item} baseUrl={connection.url} token={connection.token} />} />
+
+      <View style={{ borderTopWidth: 0.5, borderColor: c.line, padding: space.md, gap: space.sm, backgroundColor: c.surface }}>
+        {models.length > 0 && <View style={{ gap: space.xxs }}>
+          <Text style={[type.caption, { color: c.muted }]}>Modell{capabilities ? ' · kann ' + capabilities : ''}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }} testID="chat-model-picker">
+            {models.map(model => {
+              const isActive = model.provider === chat?.provider && model.id === chat?.model;
+              return <Pressable key={model.provider + '/' + model.id} accessibilityRole="button" accessibilityState={{ selected: isActive }} testID={'model-' + model.id}
+                onPress={() => { void updateChat({ provider: model.provider, model: model.id }); }}
+                style={{ paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: isActive ? c.accent : c.line, backgroundColor: isActive ? c.tint : 'transparent' }}>
+                <Text style={[type.caption, { color: isActive ? c.text : c.muted, fontWeight: isActive ? '700' : '500' }]}>{model.id}</Text>
+              </Pressable>;
+            })}
+          </ScrollView>
+        </View>}
+
+        {skills.length > 0 && <View style={{ gap: space.xxs }}>
+          <Text style={[type.caption, { color: c.muted }]}>Skills</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }} testID="chat-skills">
+            {skills.map(skill => {
+              const isActive = !!chat && chat.skills.includes(skill.key);
+              return <Pressable key={skill.key} accessibilityRole="button" accessibilityState={{ selected: isActive }} accessibilityLabel={skill.title} testID={'skill-' + skill.key}
+                onPress={() => toggleSkill(skill.key)}
+                style={{ paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: isActive ? c.accent : c.line, backgroundColor: isActive ? c.tint : 'transparent' }}>
+                <Text style={[type.caption, { color: isActive ? c.text : c.muted }]}>{skill.title}</Text>
+              </Pressable>;
+            })}
+          </ScrollView>
+        </View>}
+
+        {pending.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+          {pending.map(item => <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs, paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, backgroundColor: c.inset }}>
+            <Icon name="paperclip" size={size.smallIcon} color={c.muted} />
+            <Text numberOfLines={1} style={[type.caption, { color: c.text, maxWidth: 160 }]}>{item.filename}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Anhang entfernen" onPress={() => setPending(list => list.filter(entry => entry.id !== item.id))}>
+              <Icon name="close" size={size.smallIcon} color={c.muted} />
+            </Pressable>
+          </View>)}
+        </View>}
+
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
+          <View style={{ flex: 1, backgroundColor: c.bg, borderRadius: radius.lg, borderWidth: 1, borderColor: c.line }}>
+            <TextInput value={input} onChangeText={setInput} multiline accessibilityLabel="Nachricht" testID="chat-input" placeholder="Nachricht schreiben …" placeholderTextColor={c.muted}
+              style={[type.body, { color: c.text, maxHeight: 140, minHeight: size.button, padding: space.md }]} />
+          </View>
+          <IconButton label="Bild anhängen" icon="paperclip" onPress={() => { void pickAttachment(); }} disabled={!vision} testID="chat-attach" />
+          <Pressable accessibilityRole="button" accessibilityLabel="Senden" testID="chat-send" disabled={sending} onPress={() => { void send(); }}
+            style={({ pressed }) => ({ width: size.button, height: size.button, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent, opacity: sending ? 0.45 : pressed ? 0.8 : 1 })}>
+            <Icon name="send" color={c.onAccent} />
+          </Pressable>
+        </View>
+        {!vision && selected && <Text style={[type.caption, { color: c.muted }]}>Dieses Modell kann nur Text verarbeiten.</Text>}
+      </View>
+    </KeyboardAvoidingView>
+  </>;
+}
+
+function MessageBubble({ message, baseUrl, token }: { message: ChatMessage; baseUrl: string; token: string }) {
+  const c = usePalette();
+  const isUser = message.role === 'user';
+  const failed = message.status === 'failed';
+  return <View style={{ alignSelf: isUser ? 'flex-end' : 'flex-start', maxWidth: '86%', gap: space.xs }}>
+    <View style={{ padding: space.md, borderRadius: radius.lg, borderWidth: 1, borderColor: isUser ? c.accent : c.line, backgroundColor: isUser ? c.tint : c.surface }}>
+      {isUser
+        ? <Text selectable style={[type.body, { color: c.text }]}>{message.content}</Text>
+        : failed
+          ? <Text style={[type.body, { color: c.danger }]}>⚠️ {message.error || 'Antwort fehlgeschlagen.'}</Text>
+          : <AnalysisContent content={message.content} />}
+    </View>
+    {message.attachments.map(attachment => <AttachmentView key={attachment.id} attachment={attachment} baseUrl={baseUrl} token={token} />)}
+    {!isUser && !!message.model && <Text style={[type.caption, { color: c.muted }]}>{message.model}</Text>}
+  </View>;
+}
+
+function AttachmentView({ attachment, baseUrl, token }: { attachment: ChatAttachment; baseUrl: string; token: string }) {
+  const c = usePalette();
+  const uri = baseUrl.replace(/\/+$/, '') + attachment.url;
+  if (attachment.kind === 'image') {
+    return <Image source={{ uri, headers: token ? { 'X-API-Token': token } : undefined }} accessibilityLabel={attachment.filename}
+      style={{ width: 200, height: 200, borderRadius: radius.md, backgroundColor: c.inset }} resizeMode="cover" />;
+  }
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.md, backgroundColor: c.inset }}>
+    <Icon name="upload" size={size.smallIcon} color={c.muted} />
+    <Text numberOfLines={1} style={[type.caption, { color: c.text }]}>{attachment.filename}</Text>
+  </View>;
+}
