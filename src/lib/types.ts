@@ -42,6 +42,9 @@ export type Chat = {
   provider: string;
   model: string;
   skills: string[];
+  context_session_ids: string[];
+  favorite: boolean;
+  tags: Tag[];
   message_count: number;
   preview: string;
   created_at: string;
@@ -65,6 +68,7 @@ export type ChatMessage = {
   status: string;
   error: string;
   attachments: ChatAttachment[];
+  sources?: ChatSource[];
   created_at: string;
 };
 export type ChatDetail = { chat: Chat; messages: ChatMessage[] };
@@ -91,11 +95,20 @@ export type ChatModels = {
   capability_labels: Record<string, string>;
 };
 export type ChatSkill = { key: string; title: string; description: string; source: string };
+export type Tag = { id: string; label: string; color: string };
+export type ChatSource = {
+  session_id: string;
+  title: string;
+  start_ms: number;
+  speaker: string;
+  text: string;
+};
+export type RagSource = { id: string; title: string; created_at: string; indexed: boolean };
 export type ChatStreamEvent =
   | { type: 'user'; message: ChatMessage }
   | { type: 'thinking'; delta: string }
   | { type: 'content'; delta: string }
-  | { type: 'done'; chat: Chat; message: ChatMessage }
+  | { type: 'done'; chat: Chat; message: ChatMessage; sources?: ChatSource[] }
   | { type: 'error'; error: string; message: ChatMessage | null };
 
 

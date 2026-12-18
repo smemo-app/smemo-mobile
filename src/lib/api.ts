@@ -9,6 +9,7 @@ import type {
   ChatStreamEvent,
   Connection,
   Prompt,
+  RagSource,
   Session,
   SessionDetail,
 } from './types';
@@ -83,16 +84,17 @@ export function createApi(connection: Connection) {
     chatModels: () => request<ChatModels>('/chat/models'),
     chatSkills: () => request<{ skills: ChatSkill[] }>('/chat/skills'),
     chats: () => request<{ chats: Chat[] }>('/chats'),
-    createChat: (payload: { title?: string; provider?: string; model?: string; skills?: string[] }) =>
+    createChat: (payload: { title?: string; provider?: string; model?: string; skills?: string[]; context_session_ids?: string[] }) =>
       request<{ chat: Chat }>('/chats', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       }),
     chat: (id: string) => request<ChatDetail>(`/chats/${encodeURIComponent(id)}`),
-    updateChat: (id: string, payload: { title?: string; provider?: string; model?: string; skills?: string[] }) =>
+    updateChat: (id: string, payload: { title?: string; provider?: string; model?: string; skills?: string[]; context_session_ids?: string[]; favorite?: boolean }) =>
       request<{ chat: Chat }>(`/chats/${encodeURIComponent(id)}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       }),
     deleteChat: (id: string) => request(`/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    ragSources: () => request<{ retrieval: boolean; mode: string; sources: RagSource[] }>('/rag/sources'),
     sendChatMessage: (id: string, payload: { content: string; provider?: string; model?: string; attachments?: string[] }) =>
       request<{ chat: Chat; user_message: ChatMessage; assistant_message: ChatMessage }>(
         `/chats/${encodeURIComponent(id)}/messages`,

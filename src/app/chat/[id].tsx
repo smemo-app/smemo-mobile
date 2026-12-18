@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { AnalysisContent } from '@/components/analysis-content';
 import { EmptyState, ErrorNotice, IconButton, Loading } from '@/components/ui';
 import { Icon } from '@/components/icon';
 import { useApi, useConnection } from '@/lib/connection';
-import { errorMessage, type AudioFile, type Chat, type ChatAttachment, type ChatMessage, type ChatStreamEvent, type ModelInfo, type ProviderModels } from '@/lib/types';
+import { errorMessage, timestamp, type AudioFile, type Chat, type ChatAttachment, type ChatMessage, type ChatStreamEvent, type ModelInfo, type ProviderModels, type RagSource } from '@/lib/types';
 import { radius, size, space, type, usePalette } from '@/theme';
 
 type Pending = { id: string; filename: string };
@@ -28,6 +28,9 @@ export default function ChatDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [ragSources, setRagSources] = useState<RagSource[]>([]);
+  const [retrieval, setRetrieval] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -52,13 +55,37 @@ export default function ChatDetailScreen() {
   const selected = useMemo(() => models.find(model => model.provider === chat?.provider && model.id === chat?.model) || null, [models, chat]);
   const vision = !!selected && selected.capabilities.includes('vision');
 
-  async function updateChat(patch: { provider?: string; model?: string; skills?: string[] }) {
+  async function updateChat(patch: { provider?: string; model?: string; skills?: string[]; context_session_ids?: string[] }) {
     if (!chat) return;
     try {
       const data = await api.updateChat(chat.id, patch);
       setChat(data.chat);
       setError('');
     } catch (e) { setError(errorMessage(e)); }
+  }
+
+  async function openPicker() {
+    try {
+      const data = await api.ragSources();
+      setRagSources(data.sources);
+      setRetrieval(data.retrieval);
+      setPickerOpen(true);
+    } catch (e) { setError(errorMessage(e)); }
+  }
+
+  function toggleContextSource(sessionId: string) {
+    if (!chat) return;
+    const active = chat.context_session_ids.includes(sessionId);
+    const next = active
+      ? chat.context_session_ids.filter(item => item !== sessionId)
+      : [...chat.context_session_ids, sessionId];
+    void updateChat({ context_session_ids: next });
+  }
+
+  function clearContext() {
+    if (!chat || !chat.context_session_ids.length) return;
+    void updateChat({ context_session_ids: [] });
+    setPickerOpen(false);
   }
 
   function toggleSkill(key: string) {
@@ -125,6 +152,7 @@ export default function ChatDetailScreen() {
           } else if (event.type === 'content') {
             placeholder.content += event.delta;
           } else if (event.type === 'done') {
+            if (event.sources) event.message.sources = event.sources;
             setChat(event.chat);
             setMessages(list => list.map(entry => entry.id === placeholder.id ? event.message : entry));
             return;
@@ -156,6 +184,7 @@ export default function ChatDetailScreen() {
   if (loading) return <Loading label="Chat wird geladen …" />;
 
   const capabilities = selected ? selected.capabilities.map(key => capabilityLabels[key] || key).join(', ') : '';
+  const contextCount = chat?.context_session_ids.length ?? 0;
 
   return <>
     <Stack.Screen options={{ title: chat?.title || 'Chat' }} />
@@ -167,6 +196,35 @@ export default function ChatDetailScreen() {
         renderItem={({ item }) => <MessageBubble message={item} baseUrl={connection.url} token={connection.token} />} />
 
       <View style={{ borderTopWidth: 0.5, borderColor: c.line, padding: space.md, gap: space.sm, backgroundColor: c.surface }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm }}>
+          <Text style={[type.caption, { color: c.muted }]}>Kontext: {contextCount > 0 ? contextCount + ' Aufnahme(n)' : 'keine'}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Kontext wählen" testID="chat-context-choose" onPress={() => { void openPicker(); }}
+            style={{ paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: c.line }}>
+            <Text style={[type.caption, { color: c.text }]}>Kontext wählen</Text>
+          </Pressable>
+          {contextCount > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Kontext löschen" testID="chat-context-clear" onPress={clearContext}
+            style={{ paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: c.danger }}>
+            <Text style={[type.caption, { color: c.danger }]}>Kontext löschen</Text>
+          </Pressable>}
+        </View>
+        {pickerOpen && <View style={{ maxHeight: 220, borderWidth: 1, borderColor: c.line, borderRadius: radius.md, padding: space.sm, backgroundColor: c.bg }}>
+          {!retrieval && <Text style={[type.caption, { color: c.muted }]}>Volltext-Kontext aktiv (kein Embedding-Modell nötig).</Text>}
+          <ScrollView>
+            {ragSources.map(source => {
+              const active = !!chat && chat.context_session_ids.includes(source.id);
+              return <Pressable key={source.id} accessibilityRole="button" accessibilityState={{ selected: active }} testID={'context-' + source.id}
+                onPress={() => toggleContextSource(source.id)}
+                style={{ paddingVertical: space.xs, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <Icon name={active ? 'check' : 'plus'} size={size.smallIcon} color={active ? c.accent : c.muted} />
+                <Text numberOfLines={1} style={[type.caption, { color: c.text, flex: 1 }]}>{source.title || source.id}{source.indexed ? '' : ' (nicht indexiert)'}</Text>
+              </Pressable>;
+            })}
+            {!ragSources.length && <Text style={[type.caption, { color: c.muted }]}>Keine Aufnahmen verfügbar.</Text>}
+          </ScrollView>
+          <Pressable accessibilityRole="button" accessibilityLabel="Auswahl schließen" onPress={() => setPickerOpen(false)} style={{ paddingVertical: space.xs }}>
+            <Text style={[type.caption, { color: c.accent }]}>Fertig</Text>
+          </Pressable>
+        </View>}
         {models.length > 0 && <View style={{ gap: space.xxs }}>
           <Text style={[type.caption, { color: c.muted }]}>Modell{capabilities ? ' · kann ' + capabilities : ''}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }} testID="chat-model-picker">
@@ -240,6 +298,15 @@ function MessageBubble({ message, baseUrl, token }: { message: ChatMessage; base
             : <AnalysisContent content={message.content} />}
     </View>
     {message.attachments.map(attachment => <AttachmentView key={attachment.id} attachment={attachment} baseUrl={baseUrl} token={token} />)}
+    {!isUser && message.sources && message.sources.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+      {message.sources.map(source => (
+        <Pressable key={source.session_id + '-' + source.start_ms} accessibilityRole="button" accessibilityLabel={'Quelle ' + (source.title || '')}
+          onPress={() => router.push({ pathname: '/session/[id]', params: { id: source.session_id } })}
+          style={{ paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, backgroundColor: c.inset }}>
+          <Text numberOfLines={1} style={[type.caption, { color: c.text }]}>{(source.title || 'Aufnahme') + ' · ' + timestamp(source.start_ms)}</Text>
+        </Pressable>
+      ))}
+    </View>}
     {!isUser && !!message.model && <Text style={[type.caption, { color: c.muted }]}>{message.model}</Text>}
   </View>;
 }

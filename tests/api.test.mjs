@@ -20,6 +20,8 @@ before(async () => {
       response.writeHead(202).end(JSON.stringify({ id: 'analysis-1', status: 'running' }));
     } else if (request.url === '/api/chat/models') {
       response.end(JSON.stringify({ default_provider: 'local', providers: [{ name: 'local', available: true, models: [{ id: 'llama3.2:3b', capabilities: ['text'], provider: 'local' }] }], capability_labels: { text: 'Text', vision: 'Bilder' } }));
+    } else if (request.url === '/api/rag/sources') {
+      response.end(JSON.stringify({ retrieval: false, mode: 'auto', sources: [{ id: 'meeting-1', title: 'Test', created_at: '', indexed: false }] }));
     } else if (request.url === '/api/chats' && request.method === 'POST') {
       response.writeHead(201).end(JSON.stringify({ chat: { id: 'chat-1', title: 'Neuer Chat', skills: [], message_count: 0, preview: '' } }));
     } else if (request.url === '/api/chats/chat-1/messages' && request.method === 'POST') {
@@ -105,4 +107,22 @@ test('chat models expose capabilities and chat paths are encoded', async () => {
 
   await api.chat('../wrong').catch(() => {});
   assert.equal(calls.at(-1).path, '/api/chats/..%2Fwrong');
+});
+
+test('rag sources and chat context use the expected contract', async () => {
+  const api = createApi({ url: baseUrl, token: 'local-test-token' });
+  const sources = await api.ragSources();
+  assert.equal(sources.sources[0].id, 'meeting-1');
+  assert.equal(calls.at(-1).path, '/api/rag/sources');
+  assert.equal(calls.at(-1).token, 'local-test-token');
+
+  await api.updateChat('chat-1', { context_session_ids: ['meeting-1'] });
+  assert.equal(calls.at(-1).method, 'PATCH');
+  assert.equal(calls.at(-1).path, '/api/chats/chat-1');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { context_session_ids: ['meeting-1'] });
+
+  await api.createChat({ context_session_ids: ['meeting-1'] });
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).path, '/api/chats');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { context_session_ids: ['meeting-1'] });
 });

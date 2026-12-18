@@ -51,6 +51,14 @@ export default function SessionScreen() {
     try { await Share.share({ title: detail.session.title, message: detail.session.title + '\n\n' + text }); }
     catch (e) { setError(errorMessage(e)); }
   }
+  async function askChat() {
+    try {
+      setBusy(true);
+      const data = await api.createChat({ context_session_ids: [String(id)], title: detail?.session.title || '' });
+      router.push({ pathname: '/chat/[id]', params: { id: data.chat.id } });
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setBusy(false); }
+  }
   return <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); setRefresh(n => n + 1); }} tintColor={c.accent} colors={[c.accent]} />}>
     <Stack.Screen options={{ headerRight: () => <IconButton label={tab === 'transcript' ? 'Transkript teilen' : 'Auswertung teilen'} icon="share" onPress={share} disabled={tab === 'transcript' ? !detail?.segments.length : !detail?.analyses.some(a => !!a.content)} /> }} />
     {!configured ? <EmptyState title="Verbinde deinen Server" message="Damit du dieses Gespräch öffnen kannst, braucht Smemo eine Verbindung zu deinem Server."><Button title="Verbindung einrichten" onPress={() => router.push('/settings')} /></EmptyState>
@@ -80,6 +88,7 @@ export default function SessionScreen() {
       <Segmented value={tab} onChange={setTab} testID="detail-tab" options={[{ value: 'overview', label: 'Auswertungen' }, { value: 'transcript', label: 'Transkript' }]} />
       {tab === 'overview' ? <>
         <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}><Icon name="sparkle" color={c.violet} /><Text style={[type.heading, { color: c.text, flex: 1 }]}>Das Wesentliche.</Text><Text style={[type.caption, { color: c.muted }]}>{detail.analyses.length}</Text>
+          <IconButton label="Im Chat fragen" icon="chat" disabled={!detail.segments.length || busy} testID="chat-ask" onPress={() => { void askChat(); }} />
           <IconButton label="Neue Auswertung" icon="plus" disabled={!detail.segments.length || processing || analyzing} testID="new-analysis" onPress={() => router.push({ pathname: '/analysis/[id]', params: { id } })} />
         </View>
         {detail.analyses.map(analysis => <View key={analysis.id} style={{ backgroundColor: c.surface, borderRadius: radius.xl, borderCurve: 'continuous', padding: space.xl, gap: space.lg }}>
