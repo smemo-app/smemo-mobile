@@ -78,8 +78,8 @@ Kein Expo-Account, kein Play Store, keine Signaturverwaltung nötig.
 Ein Vorab-Release für den Branch `dev` bekommt einen Tag mit `-dev`:
 
 ```bash
-git tag v0.1.1-dev.2
-git push origin v0.1.1-dev.2
+git tag v0.1.1-dev.3
+git push origin v0.1.1-dev.3
 ```
 
 Der Workflow hängt die APKs an ein **Pre-Release**; es erscheint nicht als
