@@ -125,7 +125,7 @@ export function createApi(connection: Connection) {
   return {
     login: async (credentials: LoginCredentials): Promise<Connection> => {
       let sessionToken = '';
-      const result = await request<{ csrf_token: string }>('/auth/login', {
+      const result = await request<{ csrf_token?: string; next?: string }>('/auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(credentials),
       }, 20_000, response => {
@@ -135,8 +135,18 @@ export function createApi(connection: Connection) {
           if (match) sessionToken = match[1];
         }
       });
-      if (!sessionToken) throw new Error('Der Server hat keine nutzbare Anmeldesitzung geliefert. Bitte die native App verwenden.');
-      return { url: connection.url, username: credentials.username.trim(), sessionToken, csrfToken: result.csrf_token };
+      if (!sessionToken) {
+        // Passwort korrekt, aber das Konto verlangt einen Hardware-Schlüssel
+        // (WebAuthn) – den kann die native App nur über TOTP umgehen.
+        if (result?.next === 'webauthn') {
+          throw new Error(
+            'Dieses Konto verlangt einen Hardware-Schlüssel (WebAuthn). ' +
+            'Melde dich in der Web-App mit Passkey an – oder gib, falls 2FA aktiv ist, den 2FA-Code mit an.',
+          );
+        }
+        throw new Error('Der Server hat keine nutzbare Anmeldesitzung geliefert.');
+      }
+      return { url: connection.url, username: credentials.username.trim(), sessionToken, csrfToken: result.csrf_token || '' };
     },
     logout: () => request('/auth/logout', { method: 'POST' }),
     // A public health check cannot verify an account session.

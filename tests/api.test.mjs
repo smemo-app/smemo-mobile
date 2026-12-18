@@ -155,6 +155,17 @@ test('a 2FA challenge keeps the login prompt instead of reporting an expired ses
   await assert.rejects(verifyAccount({ url: baseUrl }, baseUrl, { username: 'mobile', password: 'test' }), /2FA-Code erforderlich/);
 });
 
+test('a hardware-key challenge explains the WebAuthn requirement', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(
+    JSON.stringify({ ok: false, next: 'webauthn' }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  ));
+  await assert.rejects(
+    createApi({ url: baseUrl }).login({ username: 'mobile', password: 'test-password' }),
+    /Hardware-Schlüssel/,
+  );
+});
+
 test('login explains rate limits', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 429 }));
   await assert.rejects(createApi({ url: baseUrl }).login({ username: 'mobile', password: 'test' }), /warte/);

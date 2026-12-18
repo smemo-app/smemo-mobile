@@ -52,6 +52,7 @@ export default function SettingsScreen() {
       <Input label="Benutzername" value={username} onChangeText={setUsername} autoComplete="username" autoCapitalize="none" autoCorrect={false} placeholder="Dein Smemo-Benutzerkonto" editable={!busy} testID="server-username" />
       <Input label="Passwort" value={password} onChangeText={setPassword} autoComplete="current-password" secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder={saved ? 'Nur für eine neue Anmeldung nötig' : 'Passwort deines Benutzerkontos'} editable={!busy} testID="server-password" />
       <Input label="2FA-Code (falls aktiviert)" value={totp} onChangeText={setTotp} autoComplete="one-time-code" maxLength={6} keyboardType="number-pad" autoCorrect={false} editable={!busy} testID="server-totp" />
+      <Text style={[type.caption, { color: c.muted }]}>Hardware-Schlüssel/Passkeys: in der Web-App mit Passkey anmelden. Hier hilft der 2FA-Code, falls 2FA aktiviert ist.</Text>
     </View>
     <ErrorNotice message={error} />
     <Button title={saved ? 'Verbindung prüfen' : 'Anmelden'} icon="server" onPress={connect} busy={busy} testID="connect-server" />
