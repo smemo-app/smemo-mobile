@@ -22,6 +22,14 @@ before(async () => {
       response.end(JSON.stringify({ default_provider: 'local', providers: [{ name: 'local', available: true, models: [{ id: 'llama3.2:3b', capabilities: ['text'], provider: 'local' }] }], capability_labels: { text: 'Text', vision: 'Bilder' } }));
     } else if (request.url === '/api/rag/sources') {
       response.end(JSON.stringify({ retrieval: false, mode: 'auto', sources: [{ id: 'meeting-1', title: 'Test', created_at: '', indexed: false }] }));
+    } else if (request.url === '/api/tags') {
+      response.end(JSON.stringify({ tags: [{ id: 't1', label: 'Wichtig', color: '#ff0000' }] }));
+    } else if (request.url === '/api/sessions/s1/tags' && request.method === 'PUT') {
+      response.end(JSON.stringify({ tags: JSON.parse(body).tags }));
+    } else if (request.url.startsWith('/api/sessions?') && request.method === 'GET') {
+      response.end(JSON.stringify({ sessions: [] }));
+    } else if (request.url === '/api/sessions/s1' && request.method === 'PATCH') {
+      response.end(JSON.stringify({ session: { id: 's1' }, segments: [], analyses: [] }));
     } else if (request.url === '/api/chats' && request.method === 'POST') {
       response.writeHead(201).end(JSON.stringify({ chat: { id: 'chat-1', title: 'Neuer Chat', skills: [], message_count: 0, preview: '' } }));
     } else if (request.url === '/api/chats/chat-1/messages' && request.method === 'POST') {
@@ -125,4 +133,24 @@ test('rag sources and chat context use the expected contract', async () => {
   assert.equal(calls.at(-1).method, 'POST');
   assert.equal(calls.at(-1).path, '/api/chats');
   assert.deepEqual(JSON.parse(calls.at(-1).body), { context_session_ids: ['meeting-1'] });
+});
+
+test('tags and favorites use the expected contract', async () => {
+  const api = createApi({ url: baseUrl, token: 'local-test-token' });
+  const tags = await api.tags();
+  assert.equal(tags.tags[0].id, 't1');
+  assert.equal(calls.at(-1).path, '/api/tags');
+
+  await api.setSessionTags('s1', [{ label: 'Wichtig', color: '#ff0000' }]);
+  assert.equal(calls.at(-1).method, 'PUT');
+  assert.equal(calls.at(-1).path, '/api/sessions/s1/tags');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { tags: [{ label: 'Wichtig', color: '#ff0000' }] });
+
+  await api.sessions({ tag: 't1', favorite: true });
+  assert.equal(calls.at(-1).path, '/api/sessions?tag=t1&favorite=1');
+
+  await api.updateSession('s1', { favorite: true });
+  assert.equal(calls.at(-1).method, 'PATCH');
+  assert.equal(calls.at(-1).path, '/api/sessions/s1');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { favorite: true });
 });

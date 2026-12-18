@@ -12,6 +12,7 @@ import type {
   RagSource,
   Session,
   SessionDetail,
+  Tag,
 } from './types';
 
 export function normalizeUrl(input: string) {
@@ -61,7 +62,26 @@ export function createApi(connection: Connection) {
   return {
     // Test a protected endpoint: /health alone cannot validate the token.
     verify: () => request<{ sessions: Session[] }>('/sessions'),
-    sessions: () => request<{ sessions: Session[] }>('/sessions'),
+    sessions: (params?: { tag?: string; favorite?: boolean }) => {
+      const query = new URLSearchParams();
+      if (params?.tag) query.set('tag', params.tag);
+      if (params?.favorite) query.set('favorite', '1');
+      const suffix = query.toString() ? '?' + query.toString() : '';
+      return request<{ sessions: Session[] }>('/sessions' + suffix);
+    },
+    tags: () => request<{ tags: Tag[] }>('/tags'),
+    setSessionTags: (id: string, tags: { label: string; color: string }[]) =>
+      request<{ tags: Tag[] }>(`/sessions/${encodeURIComponent(id)}/tags`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags }),
+      }),
+    setChatTags: (id: string, tags: { label: string; color: string }[]) =>
+      request<{ tags: Tag[] }>(`/chats/${encodeURIComponent(id)}/tags`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags }),
+      }),
+    updateSession: (id: string, payload: { favorite?: boolean; title?: string }) =>
+      request<SessionDetail>(`/sessions/${encodeURIComponent(id)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
     detail: (id: string) => request<SessionDetail>(`/sessions/${encodeURIComponent(id)}`),
     prompts: () => request<{ prompts: Prompt[] }>('/prompts'),
     analyze: (id: string, templateKey: string) => request(`/sessions/${encodeURIComponent(id)}/analyses`, {

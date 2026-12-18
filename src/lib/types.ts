@@ -9,6 +9,8 @@ export type Session = {
   progress: number;
   stage_message: string;
   error: string;
+  favorite?: boolean;
+  tags?: Tag[];
 };
 
 export type Segment = {
@@ -31,6 +33,7 @@ export type SessionDetail = {
   session: Session;
   segments: Segment[];
   analyses: Analysis[];
+  tags?: Tag[];
 };
 
 export type Prompt = { key: string; title: string; description: string };

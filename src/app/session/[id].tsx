@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { RefreshControl, Share, Text, TextInput, View } from 'react-native';
+import { Pressable, RefreshControl, Share, Text, TextInput, View } from 'react-native';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Button, EmptyState, ErrorNotice, IconButton, Loading, Screen, Segmented } from '@/components/ui';
 import { Icon } from '@/components/icon';
@@ -18,6 +18,8 @@ export default function SessionScreen() {
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [newTag, setNewTag] = useState('');
+  const [newColor, setNewColor] = useState('#5b9dff');
   const [refresh, setRefresh] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<'overview' | 'transcript'>('overview');
@@ -59,6 +61,34 @@ export default function SessionScreen() {
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
+  const TAG_COLORS = ['#5b9dff', '#7ee0b8', '#f2c14e', '#f2777a', '#b18cff', '#4dd4c4'];
+  async function saveSessionTags(tags: { label: string; color: string }[]) {
+    if (!detail) return;
+    try {
+      const data = await api.setSessionTags(detail.session.id, tags);
+      setDetail(current => current ? { ...current, tags: data.tags } : current);
+    } catch (e) { setError(errorMessage(e)); }
+  }
+  function addTag() {
+    if (!detail) return;
+    const label = newTag.trim();
+    if (!label) return;
+    const list = (detail.tags || []).map(t => ({ label: t.label, color: t.color }));
+    if (!list.some(t => t.label.toLowerCase() === label.toLowerCase())) list.push({ label, color: newColor });
+    setNewTag('');
+    void saveSessionTags(list);
+  }
+  function removeTag(tagId: string) {
+    if (!detail) return;
+    void saveSessionTags((detail.tags || []).filter(t => t.id !== tagId).map(t => ({ label: t.label, color: t.color })));
+  }
+  async function toggleFav() {
+    if (!detail) return;
+    try {
+      const data = await api.updateSession(detail.session.id, { favorite: !detail.session.favorite });
+      setDetail(current => current ? { ...current, session: data.session } : current);
+    } catch (e) { setError(errorMessage(e)); }
+  }
   return <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); setRefresh(n => n + 1); }} tintColor={c.accent} colors={[c.accent]} />}>
     <Stack.Screen options={{ headerRight: () => <IconButton label={tab === 'transcript' ? 'Transkript teilen' : 'Auswertung teilen'} icon="share" onPress={share} disabled={tab === 'transcript' ? !detail?.segments.length : !detail?.analyses.some(a => !!a.content)} /> }} />
     {!configured ? <EmptyState title="Verbinde deinen Server" message="Damit du dieses Gespräch öffnen kannst, braucht Smemo eine Verbindung zu deinem Server."><Button title="Verbindung einrichten" onPress={() => router.push('/settings')} /></EmptyState>
@@ -87,6 +117,36 @@ export default function SessionScreen() {
       }} />}
       <Segmented value={tab} onChange={setTab} testID="detail-tab" options={[{ value: 'overview', label: 'Auswertungen' }, { value: 'transcript', label: 'Transkript' }]} />
       {tab === 'overview' ? <>
+        <View style={{ backgroundColor: c.surface, borderRadius: radius.lg, padding: space.md, gap: space.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Favorit" testID="session-fav" hitSlop={8} onPress={() => { void toggleFav(); }}>
+              <Text style={{ fontSize: 18, color: detail.session.favorite ? c.accent : c.muted }}>{detail.session.favorite ? '★' : '☆'}</Text>
+            </Pressable>
+            <Text style={[type.caption, { color: c.muted }]}>Favorit</Text>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+            {(detail.tags || []).map(tag => (
+              <Pressable key={tag.id} accessibilityRole="button" accessibilityLabel={'Tag ' + tag.label + ' entfernen'} onPress={() => removeTag(tag.id)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, backgroundColor: tag.color }}>
+                <Text style={[type.caption, { color: '#0b1220', fontWeight: '700' }]}>{tag.label}</Text>
+                <Text style={{ color: '#0b1220', fontWeight: '700' }}>×</Text>
+              </Pressable>
+            ))}
+            {!(detail.tags && detail.tags.length) && <Text style={[type.caption, { color: c.muted }]}>keine Tags</Text>}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
+            <TextInput value={newTag} onChangeText={setNewTag} placeholder="Tag hinzufügen …" placeholderTextColor={c.muted} accessibilityLabel="Neuer Tag" testID="tag-input"
+              style={[type.body, { color: c.text, minHeight: size.button, paddingHorizontal: space.md, flex: 1, minWidth: 120, backgroundColor: c.bg, borderRadius: radius.md, borderWidth: 1, borderColor: c.line }]} />
+            {TAG_COLORS.map(color => (
+              <Pressable key={color} accessibilityRole="button" accessibilityLabel={'Farbe ' + color} onPress={() => setNewColor(color)}
+                style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: color, borderWidth: newColor === color ? 2 : 0, borderColor: c.text }} />
+            ))}
+            <Pressable accessibilityRole="button" accessibilityLabel="Tag hinzufügen" testID="tag-add" onPress={addTag}
+              style={{ paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: c.accent }}>
+              <Text style={[type.caption, { color: c.onAccent, fontWeight: '700' }]}>+</Text>
+            </Pressable>
+          </View>
+        </View>
         <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}><Icon name="sparkle" color={c.violet} /><Text style={[type.heading, { color: c.text, flex: 1 }]}>Das Wesentliche.</Text><Text style={[type.caption, { color: c.muted }]}>{detail.analyses.length}</Text>
           <IconButton label="Im Chat fragen" icon="chat" disabled={!detail.segments.length || busy} testID="chat-ask" onPress={() => { void askChat(); }} />
           <IconButton label="Neue Auswertung" icon="plus" disabled={!detail.segments.length || processing || analyzing} testID="new-analysis" onPress={() => router.push({ pathname: '/analysis/[id]', params: { id } })} />

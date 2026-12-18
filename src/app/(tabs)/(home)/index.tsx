@@ -5,7 +5,7 @@ import { Button, contentStyle, EmptyState, ErrorNotice, IconButton, Loading, Seg
 import { Icon } from '@/components/icon';
 import { StatusBadge } from '@/components/status-badge';
 import { useApi, useConnection } from '@/lib/connection';
-import { activeStatuses, errorMessage, type Session } from '@/lib/types';
+import { activeStatuses, errorMessage, type Session, type Tag } from '@/lib/types';
 import { durationLabel, searchable, shortDate } from '@/lib/presentation';
 import { radius, size, space, type, usePalette } from '@/theme';
 
@@ -21,6 +21,9 @@ export default function HomeScreen() {
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [favOnly, setFavOnly] = useState(false);
+  const [activeTag, setActiveTag] = useState('');
+  const [tags, setTags] = useState<Tag[]>([]);
   useFocusEffect(useCallback(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -40,8 +43,22 @@ export default function HomeScreen() {
     // Pull-to-refresh restarts the focused request and its polling timer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, configured, refresh]));
+  useFocusEffect(useCallback(() => {
+    if (!configured) { setTags([]); return; }
+    let active = true;
+    api.tags().then(data => { if (active) setTags(data.tags); }).catch(() => { /* optional */ });
+    return () => { active = false; };
+  }, [api, configured]));
+  async function toggleFavorite(session: Session) {
+    try {
+      await api.updateSession(session.id, { favorite: !session.favorite });
+      setSessions(list => (list || []).map(item => item.id === session.id ? { ...item, favorite: !session.favorite } : item));
+    } catch (e) { setError(errorMessage(e)); }
+  }
   const visible = useMemo(() => (sessions || []).filter(s => searchable(s.title).includes(searchable(query)) &&
-    (filter === 'all' || (filter === 'ready' ? ['done', 'completed'].includes(s.status) : activeStatuses.has(s.status) || s.status === 'capturing'))), [sessions, query, filter]);
+    (!favOnly || !!s.favorite) &&
+    (!activeTag || (s.tags || []).some(t => t.id === activeTag)) &&
+    (filter === 'all' || (filter === 'ready' ? ['done', 'completed'].includes(s.status) : activeStatuses.has(s.status) || s.status === 'capturing'))), [sessions, query, filter, favOnly, activeTag]);
   const total = (sessions || []).reduce((sum, s) => sum + s.duration_ms, 0);
   const reset = () => { setQuery(''); setFilter('all'); };
   return <FlatList style={{ flex: 1, backgroundColor: c.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
@@ -61,6 +78,20 @@ export default function HomeScreen() {
           {!!query && <IconButton label="Suche löschen" icon="close" onPress={() => setQuery('')} />}
         </View>
         <Segmented value={filter} onChange={setFilter} testID="meeting-filter" options={[{ value: 'all', label: 'Alle' }, { value: 'ready', label: 'Fertig' }, { value: 'active', label: 'In Arbeit' }]} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs }}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: favOnly }} testID="meeting-fav-only" onPress={() => setFavOnly(v => !v)}
+            style={{ paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: favOnly ? c.accent : c.line, backgroundColor: favOnly ? c.tint : 'transparent' }}>
+            <Text style={[type.caption, { color: favOnly ? c.text : c.muted }]}>{(favOnly ? '★' : '☆') + ' Favoriten'}</Text>
+          </Pressable>
+          {tags.map(tag => {
+            const active = activeTag === tag.id;
+            return <Pressable key={tag.id} accessibilityRole="button" accessibilityState={{ selected: active }} testID={'tag-filter-' + tag.id}
+              onPress={() => setActiveTag(active ? '' : tag.id)}
+              style={{ paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, backgroundColor: tag.color, opacity: !activeTag || active ? 1 : 0.5 }}>
+              <Text style={[type.caption, { color: '#0b1220', fontWeight: '700' }]}>{tag.label}</Text>
+            </Pressable>;
+          })}
+        </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.xs, paddingTop: space.xs, paddingBottom: space.xs }}>
           <Text style={[type.caption, { color: c.muted }]}>{query || filter !== 'all' ? visible.length + ' von ' + (sessions?.length || 0) + (sessions?.length === 1 ? ' Gespräch' : ' Gesprächen') : sessions ? sessions.length + (sessions.length === 1 ? ' Gespräch · ' : ' Gespräche · ') + durationLabel(total) : 'Deine Gespräche'}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs }}><View style={{ width: space.xxs, height: space.xxs, borderRadius: radius.pill, backgroundColor: error ? c.danger : sessions ? c.success : c.muted }} /><Text style={[type.caption, { color: error ? c.danger : c.muted }]}>{error ? 'Nicht erreichbar' : sessions ? 'Verbunden' : 'Verbinde …'}</Text></View>
@@ -73,9 +104,18 @@ export default function HomeScreen() {
       : <EmptyState title="Dein erstes Gespräch wartet." message="Tippe auf Aufnahme starten oder importiere eine Audio-Datei." />}
     renderItem={({ item }) => <Pressable onPress={() => router.push({ pathname: '/session/[id]', params: { id: item.id } })} accessibilityRole="button" accessibilityLabel={item.title + ', ' + durationLabel(item.duration_ms)} testID={'meeting-' + item.id}
       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: space.lg, gap: space.md, borderBottomWidth: 0.5, borderColor: c.line, backgroundColor: pressed ? c.inset : 'transparent' })}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Favorit" testID={'meeting-fav-' + item.id} hitSlop={8}
+        onPress={() => { void toggleFavorite(item); }} style={{ padding: space.xxs }}>
+        <Text style={{ fontSize: 18, color: item.favorite ? c.accent : c.muted }}>{item.favorite ? '★' : '☆'}</Text>
+      </Pressable>
       <View style={{ width: size.avatar, height: size.avatar, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: c.tint }}><Icon name="wave" color={c.accent} /></View>
       <View style={{ flex: 1, gap: space.xs }}><Text numberOfLines={2} style={[type.headline, { color: c.text }]}>{item.title}</Text>
         <Text style={[type.caption, { color: c.muted }]}>{shortDate(item.created_at)} · {durationLabel(item.duration_ms)}</Text><StatusBadge status={item.status} />
+        {!!(item.tags && item.tags.length) && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }}>
+          {item.tags!.map(tag => <View key={tag.id} style={{ paddingHorizontal: space.xs, borderRadius: radius.pill, backgroundColor: tag.color }}>
+            <Text style={[type.caption, { color: '#0b1220', fontWeight: '700' }]}>{tag.label}</Text>
+          </View>)}
+        </View>}
       </View><Icon name="chevron" size={size.smallIcon} color={c.muted} />
     </Pressable>}
     ListFooterComponent={sessions && sessions.length > 0 ? <View style={{ paddingVertical: space.xl, gap: space.xs, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}><Icon name="shield" size={size.smallIcon} color={c.muted} /><Text style={[type.caption, { color: c.muted }]}>Deine Gespräche bleiben bei dir.</Text></View> : undefined} />;

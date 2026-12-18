@@ -18,6 +18,7 @@ export default function ChatListScreen() {
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState('');
+  const [favOnly, setFavOnly] = useState(false);
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -38,9 +39,17 @@ export default function ChatListScreen() {
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return chats || [];
-    return (chats || []).filter(chat => (chat.title + ' ' + chat.preview).toLowerCase().includes(needle));
-  }, [chats, query]);
+    const list = (chats || []).filter(chat => !favOnly || chat.favorite);
+    if (!needle) return list;
+    return list.filter(chat => (chat.title + ' ' + chat.preview).toLowerCase().includes(needle));
+  }, [chats, query, favOnly]);
+
+  async function toggleFavorite(chat: Chat) {
+    try {
+      await api.updateChat(chat.id, { favorite: !chat.favorite });
+      setChats(list => (list || []).map(item => item.id === chat.id ? { ...item, favorite: !chat.favorite } : item));
+    } catch (e) { setError(errorMessage(e)); }
+  }
 
   async function createChat() {
     if (creating) return;
@@ -78,6 +87,10 @@ export default function ChatListScreen() {
             style={[type.body, { color: c.text, flex: 1, minHeight: size.button, paddingVertical: space.sm }]} />
           {!!query && <IconButton label="Suche löschen" icon="close" onPress={() => setQuery('')} />}
         </View>}
+        {configured && <Pressable accessibilityRole="button" accessibilityState={{ selected: favOnly }} testID="chat-fav-only" onPress={() => setFavOnly(v => !v)}
+          style={{ alignSelf: 'flex-start', paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: favOnly ? c.accent : c.line, backgroundColor: favOnly ? c.tint : 'transparent' }}>
+          <Text style={[type.caption, { color: favOnly ? c.text : c.muted }]}>{(favOnly ? '★' : '☆') + ' Favoriten'}</Text>
+        </Pressable>}
       </View>}
       ListEmptyComponent={!configured ? <EmptyState title="Server verbinden" message="Verbinde die App mit deinem Smemo-Server, um zu chatten." icon="server" />
         : chats === null ? (error ? undefined : <Loading label="Chats werden geladen …" />)
@@ -86,10 +99,19 @@ export default function ChatListScreen() {
       renderItem={({ item }) => <Pressable onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })} onLongPress={() => confirmDelete(item)}
         accessibilityRole="button" accessibilityLabel={item.title || 'Chat'} testID={'chat-' + item.id}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: space.lg, gap: space.md, borderBottomWidth: 0.5, borderColor: c.line, backgroundColor: pressed ? c.inset : 'transparent' })}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Favorit" testID={'chat-fav-' + item.id} hitSlop={8}
+          onPress={() => { void toggleFavorite(item); }} style={{ padding: space.xxs }}>
+          <Text style={{ fontSize: 18, color: item.favorite ? c.accent : c.muted }}>{item.favorite ? '★' : '☆'}</Text>
+        </Pressable>
         <View style={{ width: size.avatar, height: size.avatar, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: c.tint }}><Icon name="chat" color={c.accent} /></View>
         <View style={{ flex: 1, gap: space.xs }}>
           <Text numberOfLines={1} style={[type.headline, { color: c.text }]}>{item.title || 'Neuer Chat'}</Text>
           <Text numberOfLines={1} style={[type.caption, { color: c.muted }]}>{item.preview || 'Noch keine Nachricht'}</Text>
+          {!!(item.tags && item.tags.length) && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }}>
+            {item.tags!.map(tag => <View key={tag.id} style={{ paddingHorizontal: space.xs, borderRadius: radius.pill, backgroundColor: tag.color }}>
+              <Text style={[type.caption, { color: '#0b1220', fontWeight: '700' }]}>{tag.label}</Text>
+            </View>)}
+          </View>}
         </View>
         <IconButton label="Chat löschen" icon="trash" onPress={() => confirmDelete(item)} testID={'chat-delete-' + item.id} />
       </Pressable>}

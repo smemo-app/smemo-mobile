@@ -31,6 +31,7 @@ export default function ChatDetailScreen() {
   const [ragSources, setRagSources] = useState<RagSource[]>([]);
   const [retrieval, setRetrieval] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [newTag, setNewTag] = useState('');
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -55,7 +56,7 @@ export default function ChatDetailScreen() {
   const selected = useMemo(() => models.find(model => model.provider === chat?.provider && model.id === chat?.model) || null, [models, chat]);
   const vision = !!selected && selected.capabilities.includes('vision');
 
-  async function updateChat(patch: { provider?: string; model?: string; skills?: string[]; context_session_ids?: string[] }) {
+  async function updateChat(patch: { provider?: string; model?: string; skills?: string[]; context_session_ids?: string[]; favorite?: boolean }) {
     if (!chat) return;
     try {
       const data = await api.updateChat(chat.id, patch);
@@ -86,6 +87,24 @@ export default function ChatDetailScreen() {
     if (!chat || !chat.context_session_ids.length) return;
     void updateChat({ context_session_ids: [] });
     setPickerOpen(false);
+  }
+
+  async function saveChatTags(tags: { label: string; color: string }[]) {
+    if (!chat) return;
+    try {
+      const data = await api.setChatTags(chat.id, tags);
+      setChat(current => current ? { ...current, tags: data.tags } : current);
+    } catch (e) { setError(errorMessage(e)); }
+  }
+
+  function addChatTag() {
+    if (!chat) return;
+    const label = newTag.trim();
+    if (!label) return;
+    const list = (chat.tags || []).map(t => ({ label: t.label, color: t.color }));
+    if (!list.some(t => t.label.toLowerCase() === label.toLowerCase())) list.push({ label, color: '#5b9dff' });
+    setNewTag('');
+    void saveChatTags(list);
   }
 
   function toggleSkill(key: string) {
@@ -225,6 +244,26 @@ export default function ChatDetailScreen() {
             <Text style={[type.caption, { color: c.accent }]}>Fertig</Text>
           </Pressable>
         </View>}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Favorit" testID="chat-fav" hitSlop={8}
+            onPress={() => { if (chat) void updateChat({ favorite: !chat.favorite }); }}>
+            <Text style={{ fontSize: 18, color: chat?.favorite ? c.accent : c.muted }}>{chat?.favorite ? '★' : '☆'}</Text>
+          </Pressable>
+          {(chat?.tags || []).map(tag => (
+            <Pressable key={tag.id} accessibilityRole="button" accessibilityLabel={'Tag ' + tag.label + ' entfernen'}
+              onPress={() => { if (chat) void saveChatTags((chat.tags || []).filter(t => t.id !== tag.id).map(t => ({ label: t.label, color: t.color }))); }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, backgroundColor: tag.color }}>
+              <Text style={[type.caption, { color: '#0b1220', fontWeight: '700' }]}>{tag.label}</Text>
+              <Text style={{ color: '#0b1220', fontWeight: '700' }}>×</Text>
+            </Pressable>
+          ))}
+          <TextInput value={newTag} onChangeText={setNewTag} placeholder="Tag …" placeholderTextColor={c.muted} accessibilityLabel="Neuer Tag"
+            style={[type.caption, { color: c.text, minHeight: 32, paddingHorizontal: space.sm, backgroundColor: c.bg, borderRadius: radius.pill, borderWidth: 1, borderColor: c.line, minWidth: 90 }]} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Tag hinzufügen" onPress={addChatTag}
+            style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent }}>
+            <Text style={{ color: c.onAccent, fontWeight: '700' }}>+</Text>
+          </Pressable>
+        </View>
         {models.length > 0 && <View style={{ gap: space.xxs }}>
           <Text style={[type.caption, { color: c.muted }]}>Modell{capabilities ? ' · kann ' + capabilities : ''}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }} testID="chat-model-picker">
