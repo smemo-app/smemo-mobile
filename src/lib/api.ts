@@ -115,6 +115,29 @@ export function createApi(connection: Connection) {
       }),
     deleteChat: (id: string) => request(`/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     ragSources: () => request<{ retrieval: boolean; mode: string; sources: RagSource[] }>('/rag/sources'),
+    uploadStart: (meta: { filename: string; size: number; title?: string; language?: string; speakers?: number; auto_analyze?: boolean }) =>
+      request<{ upload_id: string; session_id: string }>('/uploads', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(meta),
+      }),
+    uploadStatus: (id: string) =>
+      request<{ upload_id: string; received: number; size: number; status: string }>(`/uploads/${encodeURIComponent(id)}`),
+    uploadChunk: async (id: string, offset: number, bytes: Uint8Array) => {
+      const { fetch: expoFetch } = await import('expo/fetch');
+      const headers = new Headers({ 'Content-Type': 'application/octet-stream' });
+      if (connection.token) headers.set('X-API-Token', connection.token);
+      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const response = await expoFetch(
+        `${connection.url}/api/uploads/${encodeURIComponent(id)}/chunk?offset=${offset}`,
+        { method: 'PUT', headers, body: buffer },
+      );
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(typeof data.detail === 'string' ? data.detail : `Serverfehler (${response.status}).`);
+      }
+      return await response.json() as { received: number };
+    },
+    uploadFinish: (id: string) =>
+      request<SessionDetail>(`/uploads/${encodeURIComponent(id)}/finish`, { method: 'POST' }),
     sendChatMessage: (id: string, payload: { content: string; provider?: string; model?: string; attachments?: string[] }) =>
       request<{ chat: Chat; user_message: ChatMessage; assistant_message: ChatMessage }>(
         `/chats/${encodeURIComponent(id)}/messages`,

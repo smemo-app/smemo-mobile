@@ -4,7 +4,7 @@ import { router, usePreventRemove } from 'expo-router';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
-import { File, Paths } from 'expo-file-system';
+import { File, FileMode, Paths } from 'expo-file-system';
 import { Host, Picker } from '@expo/ui';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { Button, ErrorNotice, Input, Loading, Screen } from '@/components/ui';
@@ -17,6 +17,7 @@ import { motion, radius, size, space, type, usePalette } from '@/theme';
 type Draft = AudioFile & { title: string; language: string; durationMs?: number };
 const languages = [{ value: '', label: 'Automatisch erkennen' }, { value: 'de', label: 'Deutsch' }, { value: 'gsw', label: 'Schweizerdeutsch' }, { value: 'en', label: 'Englisch' }];
 const draftFile = () => new File(Paths.document, 'smemo-draft.json');
+const uploadStateFile = () => new File(Paths.document, 'smemo-upload.json');
 function saveDraft(value: Draft) {
   const file = draftFile();
   if (!file.exists) file.create();
@@ -127,7 +128,40 @@ export default function RecordScreen() {
     if (!draft || operating.current) return;
     operating.current = true; setBusy(true); setUploading(true); setError('');
     try {
-      const result = await api.upload(draft, title, language);
+      const source = new File(draft.uri);
+      const size = source.size;
+      const stateFile = uploadStateFile();
+      let uploadId = '';
+      let offset = 0;
+      // Resume: gespeicherten Zustand prüfen (gleiche Datei/Größe).
+      if (stateFile.exists) {
+        try {
+          const saved = JSON.parse(await stateFile.text()) as { upload_id: string; filename: string; size: number };
+          if (saved.filename === draft.name && Number(saved.size) === size) {
+            const status = await api.uploadStatus(saved.upload_id);
+            if (status.status === 'open') { uploadId = saved.upload_id; offset = status.received; }
+          }
+        } catch { /* neu starten */ }
+      }
+      if (!uploadId) {
+        const created = await api.uploadStart({ filename: draft.name, size, title: title.trim(), language, speakers: 0 });
+        uploadId = created.upload_id;
+        try { if (stateFile.exists) stateFile.delete(); stateFile.create(); } catch { /* optional */ }
+        try { await stateFile.write(JSON.stringify({ upload_id: uploadId, filename: draft.name, size })); } catch { /* optional */ }
+      }
+      const CHUNK = 4 * 1024 * 1024;
+      const handle = source.open(FileMode.ReadOnly);
+      try {
+        handle.offset = offset;
+        while (handle.offset! < size) {
+          const before = handle.offset!;
+          const bytes = await handle.readBytes(CHUNK);
+          if (!bytes.length) break;
+          await api.uploadChunk(uploadId, before, bytes);
+        }
+      } finally { handle.close(); }
+      const result = await api.uploadFinish(uploadId);
+      try { if (stateFile.exists) stateFile.delete(); } catch { /* egal */ }
       try { if (draftFile().exists) draftFile().delete(); } catch { /* Server already accepted the audio. */ }
       setDraft(null); setBusy(false);
       setTimeout(() => router.replace({ pathname: '/session/[id]', params: { id: result.session.id } }), 0);

@@ -24,6 +24,12 @@ before(async () => {
       response.end(JSON.stringify({ retrieval: false, mode: 'auto', sources: [{ id: 'meeting-1', title: 'Test', created_at: '', indexed: false }] }));
     } else if (request.url === '/api/tags') {
       response.end(JSON.stringify({ tags: [{ id: 't1', label: 'Wichtig', color: '#ff0000' }] }));
+    } else if (request.url === '/api/uploads' && request.method === 'POST') {
+      response.writeHead(201).end(JSON.stringify({ upload_id: 'u1', session_id: 'meeting-1' }));
+    } else if (request.url === '/api/uploads/u1' && request.method === 'GET') {
+      response.end(JSON.stringify({ upload_id: 'u1', received: 0, size: 10, status: 'open' }));
+    } else if (request.url === '/api/uploads/u1/finish' && request.method === 'POST') {
+      response.end(JSON.stringify({ session: { id: 'meeting-1' }, segments: [], analyses: [] }));
     } else if (request.url === '/api/sessions/s1/tags' && request.method === 'PUT') {
       response.end(JSON.stringify({ tags: JSON.parse(body).tags }));
     } else if (request.url.startsWith('/api/sessions?') && request.method === 'GET') {
@@ -153,4 +159,21 @@ test('tags and favorites use the expected contract', async () => {
   assert.equal(calls.at(-1).method, 'PATCH');
   assert.equal(calls.at(-1).path, '/api/sessions/s1');
   assert.deepEqual(JSON.parse(calls.at(-1).body), { favorite: true });
+});
+
+test('resumable upload uses the expected contract', async () => {
+  const api = createApi({ url: baseUrl, token: 'local-test-token' });
+  const created = await api.uploadStart({ filename: 'a.wav', size: 10 });
+  assert.equal(created.upload_id, 'u1');
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).path, '/api/uploads');
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { filename: 'a.wav', size: 10 });
+
+  const status = await api.uploadStatus('u1');
+  assert.equal(status.status, 'open');
+  assert.equal(calls.at(-1).path, '/api/uploads/u1');
+
+  await api.uploadFinish('u1');
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).path, '/api/uploads/u1/finish');
 });
