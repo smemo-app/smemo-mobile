@@ -1,15 +1,17 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
+import * as SecureStore from 'expo-secure-store';
 import { AnalysisContent } from '@/components/analysis-content';
 import { EmptyState, ErrorNotice, IconButton, Loading } from '@/components/ui';
 import { Icon } from '@/components/icon';
 import { useApi, useConnection } from '@/lib/connection';
-import { errorMessage, type AudioFile, type Chat, type ChatAttachment, type ChatMessage, type ModelInfo, type ProviderModels } from '@/lib/types';
+import { errorMessage, type AudioFile, type Chat, type ChatAttachment, type ChatMessage, type ChatStreamEvent, type ModelInfo, type ProviderModels } from '@/lib/types';
 import { radius, size, space, type, usePalette } from '@/theme';
 
 type Pending = { id: string; filename: string };
+const THINKING_KEY = 'smemo.chat.showThinking';
 
 export default function ChatDetailScreen() {
   const c = usePalette();
@@ -28,6 +30,20 @@ export default function ChatDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [showThinking, setShowThinking] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    SecureStore.getItemAsync(THINKING_KEY)
+      .then(value => { if (mounted) setShowThinking(value === '1'); })
+      .catch(() => { /* Einstellung ist optional */ });
+    return () => { mounted = false; };
+  }, []);
+
+  function toggleThinking(value: boolean) {
+    setShowThinking(value);
+    void SecureStore.setItemAsync(THINKING_KEY, value ? '1' : '0').catch(() => { /* optional */ });
+  }
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -83,23 +99,73 @@ export default function ChatDetailScreen() {
   async function send() {
     if (!chat || sending) return;
     const content = input.trim();
-    if (!content && !pending.length) return;
+    const pendingItems = pending.slice();
+    if (!content && !pendingItems.length) return;
     setSending(true);
-    try {
-      const data = await api.sendChatMessage(chat.id, {
-        content,
-        provider: chat.provider,
-        model: chat.model,
-        attachments: pending.map(item => item.id),
+    setError('');
+
+    // Optimistisch: eigene Nachricht sofort, Antwort als „denkt nach …“.
+    const stamp = Date.now();
+    const optimistic: ChatMessage = {
+      id: `pending-user-${stamp}`, role: 'user', content, reasoning: '', provider: chat.provider,
+      model: chat.model, status: 'complete', error: '', created_at: '',
+      attachments: pendingItems.map(item => ({ id: item.id, kind: 'image', mime_type: '', filename: item.filename, size_bytes: 0, url: '' })),
+    };
+    const placeholder: ChatMessage = {
+      id: `pending-assistant-${stamp}`, role: 'assistant', content: '', reasoning: '',
+      provider: chat.provider, model: chat.model, status: 'streaming', error: '', created_at: '', attachments: [],
+    };
+    setMessages(list => [...list, optimistic, placeholder]);
+    setInput('');
+    setPending([]);
+    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+
+    let queued = false;
+    const flush = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        setMessages(list => list.map(entry => entry.id === optimistic.id ? { ...optimistic } : entry.id === placeholder.id ? { ...placeholder } : entry));
       });
-      setMessages(list => [...list, data.user_message, data.assistant_message]);
-      setChat(data.chat);
-      setInput('');
-      setPending([]);
-      setError('');
+    };
+
+    try {
+      await api.streamChatMessage(
+        chat.id,
+        { content, provider: chat.provider, model: chat.model, attachments: pendingItems.map(item => item.id) },
+        (event: ChatStreamEvent) => {
+          if (event.type === 'user') {
+            optimistic.id = event.message.id;
+            optimistic.attachments = event.message.attachments;
+          } else if (event.type === 'thinking') {
+            placeholder.reasoning += event.delta;
+          } else if (event.type === 'content') {
+            placeholder.content += event.delta;
+          } else if (event.type === 'done') {
+            setChat(event.chat);
+            setMessages(list => list.map(entry => entry.id === placeholder.id ? event.message : entry));
+            return;
+          } else if (event.type === 'error') {
+            placeholder.status = 'failed';
+            placeholder.error = event.error;
+            if (event.message) {
+              setMessages(list => list.map(entry => entry.id === placeholder.id ? event.message! : entry));
+              return;
+            }
+          }
+          flush();
+        },
+      );
+    } catch (e) {
+      placeholder.status = 'failed';
+      placeholder.error = errorMessage(e);
+      setError(errorMessage(e));
+      flush();
+    } finally {
+      setSending(false);
       requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
-    } catch (e) { setError(errorMessage(e)); }
-    finally { setSending(false); }
+    }
   }
 
   if (!configured) {
@@ -116,7 +182,7 @@ export default function ChatDetailScreen() {
         keyExtractor={item => item.id} testID="chat-messages"
         ListHeaderComponent={<ErrorNotice message={error} />}
         ListEmptyComponent={!error ? <EmptyState title="Neuer Chat" message="Schreibe die erste Nachricht – das Modell antwortet verschlüsselt gespeichert." icon="chat" /> : undefined}
-        renderItem={({ item }) => <MessageBubble message={item} baseUrl={connection.url} token={connection.token} />} />
+        renderItem={({ item }) => <MessageBubble message={item} baseUrl={connection.url} token={connection.token} showThinking={showThinking} />} />
 
       <View style={{ borderTopWidth: 0.5, borderColor: c.line, padding: space.md, gap: space.sm, backgroundColor: c.surface }}>
         {models.length > 0 && <View style={{ gap: space.xxs }}>
@@ -157,6 +223,11 @@ export default function ChatDetailScreen() {
           </View>)}
         </View>}
 
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={[type.caption, { color: c.muted }]}>Denken anzeigen</Text>
+          <Switch value={showThinking} onValueChange={toggleThinking} accessibilityLabel="Denken anzeigen" testID="chat-show-thinking" />
+        </View>
+
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
           <View style={{ flex: 1, backgroundColor: c.bg, borderRadius: radius.lg, borderWidth: 1, borderColor: c.line }}>
             <TextInput value={input} onChangeText={setInput} multiline accessibilityLabel="Nachricht" testID="chat-input" placeholder="Nachricht schreiben …" placeholderTextColor={c.muted}
@@ -174,17 +245,27 @@ export default function ChatDetailScreen() {
   </>;
 }
 
-function MessageBubble({ message, baseUrl, token }: { message: ChatMessage; baseUrl: string; token: string }) {
+function MessageBubble({ message, baseUrl, token, showThinking }: { message: ChatMessage; baseUrl: string; token: string; showThinking: boolean }) {
   const c = usePalette();
   const isUser = message.role === 'user';
   const failed = message.status === 'failed';
+  const streaming = message.status === 'streaming';
   return <View style={{ alignSelf: isUser ? 'flex-end' : 'flex-start', maxWidth: '86%', gap: space.xs }}>
+    {!isUser && !!message.reasoning && showThinking &&
+      <View style={{ borderLeftWidth: 2, borderColor: c.line, paddingLeft: space.sm }}>
+        <Text style={[type.caption, { color: c.muted, fontStyle: 'italic' }]}>{streaming ? 'Denkt nach …' : 'Denken'}</Text>
+        <Text selectable style={[type.caption, { color: c.muted }]}>{message.reasoning}</Text>
+      </View>}
     <View style={{ padding: space.md, borderRadius: radius.lg, borderWidth: 1, borderColor: isUser ? c.accent : c.line, backgroundColor: isUser ? c.tint : c.surface }}>
       {isUser
         ? <Text selectable style={[type.body, { color: c.text }]}>{message.content}</Text>
         : failed
           ? <Text style={[type.body, { color: c.danger }]}>⚠️ {message.error || 'Antwort fehlgeschlagen.'}</Text>
-          : <AnalysisContent content={message.content} />}
+          : streaming
+            ? (message.content
+              ? <Text selectable style={[type.body, { color: c.text }]}>{message.content}</Text>
+              : <Text style={[type.body, { color: c.muted, fontStyle: 'italic' }]}>denkt nach …</Text>)
+            : <AnalysisContent content={message.content} />}
     </View>
     {message.attachments.map(attachment => <AttachmentView key={attachment.id} attachment={attachment} baseUrl={baseUrl} token={token} />)}
     {!isUser && !!message.model && <Text style={[type.caption, { color: c.muted }]}>{message.model}</Text>}

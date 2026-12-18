@@ -59,6 +59,7 @@ export type ChatMessage = {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
+  reasoning: string;
   provider: string;
   model: string;
   status: string;
@@ -90,6 +91,12 @@ export type ChatModels = {
   capability_labels: Record<string, string>;
 };
 export type ChatSkill = { key: string; title: string; description: string; source: string };
+export type ChatStreamEvent =
+  | { type: 'user'; message: ChatMessage }
+  | { type: 'thinking'; delta: string }
+  | { type: 'content'; delta: string }
+  | { type: 'done'; chat: Chat; message: ChatMessage }
+  | { type: 'error'; error: string; message: ChatMessage | null };
 
 
 export const activeStatuses = new Set(['queued', 'preparing', 'transcribing', 'diarizing', 'analyzing']);

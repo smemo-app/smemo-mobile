@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   ChatModels,
   ChatSkill,
+  ChatStreamEvent,
   Connection,
   Prompt,
   Session,
@@ -98,6 +99,41 @@ export function createApi(connection: Connection) {
         { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
         180_000,
       ),
+    // Streaming über Server-Sent-Events: ruft onEvent für jedes Ereignis auf.
+    // expo/fetch understands streaming response bodies on native.
+    streamChatMessage: async (
+      id: string,
+      payload: { content: string; provider?: string; model?: string; attachments?: string[] },
+      onEvent: (event: ChatStreamEvent) => void,
+    ) => {
+      const { fetch: expoFetch } = await import('expo/fetch');
+      const headers = new Headers({ 'Content-Type': 'application/json' });
+      if (connection.token) headers.set('X-API-Token', connection.token);
+      const response = await expoFetch(
+        `${connection.url}/api/chats/${encodeURIComponent(id)}/messages/stream`,
+        { method: 'POST', headers, body: JSON.stringify(payload) },
+      );
+      if (!response.ok || !response.body) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(typeof data.detail === 'string' ? data.detail : `Serverfehler (${response.status}).`);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const step = await reader.read();
+        if (step.done) break;
+        buffer += decoder.decode(step.value, { stream: true });
+        let boundary: number;
+        while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+          const chunk = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const line = chunk.split('\n').find(item => item.startsWith('data: '));
+          if (!line) continue;
+          try { onEvent(JSON.parse(line.slice(6)) as ChatStreamEvent); } catch { /* unvollständiges Event */ }
+        }
+      }
+    },
     uploadChatAttachment: async (id: string, file: AudioFile) => {
       const { File } = await import('expo-file-system');
       const form = new FormData();
