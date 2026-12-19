@@ -1,6 +1,25 @@
 export type Connection = { url: string; username?: string; sessionToken?: string; csrfToken?: string };
 export type LoginCredentials = { username: string; password: string; totp?: string };
 
+// Geräte-Anmeldung (RFC 8628): passwortlos über einen kurzen Code anmelden.
+export type DeviceStart = {
+  ok?: boolean;
+  multi_user?: boolean;
+  device_code?: string;
+  user_code?: string;
+  verification_uri?: string;
+  verification_uri_complete?: string;
+  expires_in?: number;
+  interval?: number;
+};
+export type DevicePoll = {
+  status: string;
+  token?: string;
+  user?: { username?: string } | null;
+  interval?: number;
+  multi_user?: boolean;
+};
+
 export type Folder = { id: string; name: string; parent_id?: string | null };
 
 export type Session = {

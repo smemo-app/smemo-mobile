@@ -22,6 +22,7 @@ type Context = {
   ready: boolean;
   configured: boolean;
   save: (address: string, credentials: LoginCredentials) => Promise<void>;
+  adopt: (next: Connection) => Promise<void>;
   disconnect: () => Promise<void>;
 };
 const ConnectionContext = createContext<Context | null>(null);
@@ -51,12 +52,17 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     await persist(next);
     setConnection(next);
   }
+  // Übernimmt eine bereits geprüfte Sitzung (z. B. aus der Geräte-Anmeldung).
+  async function adopt(next: Connection) {
+    await persist(next);
+    setConnection(next);
+  }
   async function disconnect() {
     if (Platform.OS !== 'web') await SecureStore.deleteItemAsync(storageKey);
     setConnection(initial);
     if (configured) void createApi(connection).logout().catch(() => { /* Allow offline sign-out. */ });
   }
-  return <ConnectionContext.Provider value={{ connection, ready, configured, save, disconnect }}>{children}</ConnectionContext.Provider>;
+  return <ConnectionContext.Provider value={{ connection, ready, configured, save, adopt, disconnect }}>{children}</ConnectionContext.Provider>;
 }
 
 export function useConnection() {

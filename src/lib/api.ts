@@ -8,6 +8,8 @@ import type {
   ChatSkill,
   ChatStreamEvent,
   Connection,
+  DevicePoll,
+  DeviceStart,
   Folder,
   LoginCredentials,
   Prompt,
@@ -78,6 +80,13 @@ function checkAccess(status: number, login = false) {
   if (status === 429) throw new Error('Zu viele Anfragen. Bitte warte einen Moment und versuche es erneut.');
 }
 
+// Diese Endpunkte liefern die Anmeldung selbst aus – sie tragen keine Sitzung.
+function publicAuthPath(path: string) {
+  return path.startsWith('/auth/login') ||
+    path.startsWith('/auth/device/start') ||
+    path.startsWith('/auth/device/token');
+}
+
 export function createApi(connection: Connection) {
   function authHeaders(input?: HeadersInit) {
     const headers = new Headers(input);
@@ -90,7 +99,7 @@ export function createApi(connection: Connection) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const headers = path.startsWith('/auth/login') ? new Headers(init.headers) : authHeaders(init.headers);
+      const headers = publicAuthPath(path) ? new Headers(init.headers) : authHeaders(init.headers);
       const response = await fetch(`${connection.url}/api${path}`, {
         ...init, headers, credentials: 'omit', redirect: 'error', signal: controller.signal,
       }).catch(error => {
@@ -104,7 +113,7 @@ export function createApi(connection: Connection) {
             (response.status === 404 && !response.headers.get('Content-Type')?.includes('application/json'))) {
           throw new Error('Der Server ist vorübergehend nicht verfügbar. Bitte erneut versuchen.');
         }
-        checkAccess(response.status, path.startsWith('/auth/login'));
+        checkAccess(response.status, publicAuthPath(path));
         const payload = await response.json().catch(() => ({}));
         throw new Error(typeof payload.detail === 'string' ? payload.detail : `Serverfehler (${response.status}).`);
       }
@@ -151,6 +160,15 @@ export function createApi(connection: Connection) {
     logout: () => request('/auth/logout', { method: 'POST' }),
     // A public health check cannot verify an account session.
     verify: () => request<{ sessions: Session[] }>('/sessions'),
+    // --- Geräte-Anmeldung (RFC 8628) --------------------------------------
+    // Passwortlos: Die App zeigt einen Code, der Browser bestätigt ihn nach
+    // der Passkey-/Passwort-Anmeldung; devicePoll liefert danach die Sitzung.
+    deviceStart: (clientName: string) => request<DeviceStart>('/auth/device/start', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: clientName }),
+    }),
+    devicePoll: (deviceCode: string) => request<DevicePoll>('/auth/device/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device_code: deviceCode }),
+    }),
     sessions: (params?: { tag?: string; favorite?: boolean; folder?: string }) => {
       const query = new URLSearchParams();
       if (params?.tag) query.set('tag', params.tag);

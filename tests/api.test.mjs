@@ -22,6 +22,20 @@ before(async () => {
         response.setHeader('Set-Cookie', ['smemo_sid=test-session; HttpOnly; Secure; Path=/', 'smemo_csrf=test-csrf; Secure; Path=/']);
         response.end(JSON.stringify({ ok: true, csrf_token: 'test-csrf' }));
       }
+    } else if (request.url === '/api/auth/device/start') {
+      response.end(JSON.stringify({
+        device_code: 'dc-1', user_code: 'ABCD-EFGH',
+        verification_uri: 'http://server/device',
+        verification_uri_complete: 'http://server/device?code=ABCD-EFGH',
+        expires_in: 600, interval: 5,
+      }));
+    } else if (request.url === '/api/auth/device/token') {
+      const input = JSON.parse(body);
+      if (input.device_code === 'dc-1') {
+        response.end(JSON.stringify({ status: 'approved', token: 'device-session', user: { username: 'mobile' } }));
+      } else {
+        response.end(JSON.stringify({ status: 'pending', interval: 5 }));
+      }
     } else if (request.headers.authorization !== 'Bearer test-session') {
       response.writeHead(401).end(JSON.stringify({ detail: 'Unauthorized' }));
     } else if (request.url === '/api/auth/logout') {
@@ -356,4 +370,25 @@ test('folders and moving sessions use the expected contract', async () => {
   assert.equal(calls.at(-1).method, 'POST');
   assert.equal(calls.at(-1).path, '/api/sessions/move');
   assert.deepEqual(JSON.parse(calls.at(-1).body), { ids: ['s1', 's2'], folder_id: 'f1' });
+});
+
+test('device login uses the RFC 8628 contract without a session', async () => {
+  const api = createApi({ url: baseUrl, sessionToken: 'test-session' });
+  const started = await api.deviceStart('Smemo mobil');
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).path, '/api/auth/device/start');
+  assert.equal(calls.at(-1).authorization, undefined);
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { client_name: 'Smemo mobil' });
+  assert.equal(started.user_code, 'ABCD-EFGH');
+  assert.equal(started.verification_uri_complete, 'http://server/device?code=ABCD-EFGH');
+
+  const pending = await api.devicePoll('other');
+  assert.equal(calls.at(-1).path, '/api/auth/device/token');
+  assert.equal(calls.at(-1).authorization, undefined);
+  assert.equal(pending.status, 'pending');
+
+  const approved = await api.devicePoll(started.device_code);
+  assert.equal(approved.status, 'approved');
+  assert.equal(approved.token, 'device-session');
+  assert.equal(approved.user.username, 'mobile');
 });

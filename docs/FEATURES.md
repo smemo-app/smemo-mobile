@@ -63,6 +63,14 @@ Vergib im Gespräch und in den Chatoptionen einen vorhandenen Tag oder gib einen
 neuen Namen ein. Der Stern einer Zeile markiert einen Favoriten. Der Stern neben
 der Suche zeigt nur Favoriten. Ein Häkchen kennzeichnet den gewählten Tagfilter.
 
+### Ohne Passwort anmelden (Geräte-Code)
+
+Für Konten, die sich nur per Passkey anmelden: Unter **Verbindung** auf
+**Geräte-Code holen** tippen. Die App zeigt einen kurzen Code. Im Browser
+anmelden (Passkey oder Passwort) und den Code dort bestätigen – die App erhält
+die Sitzung danach automatisch. Der Browser öffnet sich erst nach ein paar
+Sekunden, damit der Code vorher gelesen und notiert werden kann.
+
 ## Vorschläge für die nächste Runde
 
 | Priorität | Idee | Woran du den Nutzen erkennst | Aufwand |

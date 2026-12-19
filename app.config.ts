@@ -26,6 +26,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     }],
     ['expo-audio', { microphonePermission: 'Smemo benötigt dein Mikrofon, um Gespräche aufzunehmen.', enableBackgroundRecording: false, enableBackgroundPlayback: false }],
     ['expo-build-properties', { android: { usesCleartextTraffic: developmentHttp } }],
+    // Android vertraut Nutzer-CAs (lokale Smemo-CA) erst mit passender
+    // Netzwerksicherheitskonfiguration. Details: smemo-docker/docs/TLS.md.
+    ['./plugins/with-android-network-security-config', { allowCleartext: developmentHttp }],
   ];
   if (!releaseApk) {
     plugins.push('expo-dev-client');
