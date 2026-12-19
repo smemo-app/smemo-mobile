@@ -3,7 +3,10 @@
 Die App folgt der Idee eines ruhigen Audio-Notizbuchs. Aufnahme, Gespräche und
 Ergebnisse stehen im Vordergrund. Systemfarben passen die Oberfläche an Hell-
 und Dunkelmodus an; Terrakotta kennzeichnet Aktionen, Dunkelblau und Apricot die
-Aufnahme, Violett die KI-Auswertungen.
+Aufnahme, Violett die KI-Auswertungen. Die Darstellung ist fest auf System, Hell
+oder Dunkel einstellbar. Die Auswahl wird auf das gesamte App-Escheinungsbild
+angewendet (Systemfarben, native Steuerelemente, Kopfzeilen und Dialoge), nicht
+nur auf einzelne Flächen.
 
 ## Smemo-Logo
 

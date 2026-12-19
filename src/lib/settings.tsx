@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform } from 'react-native';
+import { Appearance, Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { isLanguage, languages, translate, type Language } from './i18n';
 
@@ -64,6 +64,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     })();
     return () => { active = false; };
   }, []);
+
+  // Die App selbst auf die gewählte Darstellung umschalten, damit Systemfarben
+  // (Color.ios/android), native Controls (@expo/ui) und Dialoge mitgehen.
+  useEffect(() => {
+    if (!ready || Platform.OS === 'web') return;
+    Appearance.setColorScheme(theme === 'system' ? 'auto' : theme);
+  }, [ready, theme]);
 
   async function persist(patch: Stored) {
     if (writing.current) return;

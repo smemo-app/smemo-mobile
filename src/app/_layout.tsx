@@ -5,6 +5,7 @@ import { Stack } from 'expo-router/stack';
 import { ThemeProvider, DefaultTheme, DarkTheme } from 'expo-router/react-navigation';
 import { StatusBar } from 'expo-status-bar';
 import { useReducedMotion } from 'react-native-reanimated';
+import * as SystemUI from 'expo-system-ui';
 import { ConnectionProvider, useConnection } from '@/lib/connection';
 import { RecordingCheckProvider } from '@/lib/recording-check-preferences';
 import { SettingsProvider, useSettings } from '@/lib/settings';
@@ -21,6 +22,12 @@ function Navigation() {
   const root = useRootNavigationState();
   const pathname = usePathname();
   const segments: readonly string[] = useSegments();
+  // Fensterhintergrund an die Palette angleichen (kein weißes Aufblitzen hinter
+  // der Tab-Bar bzw. beim Overscroll im Dunkelmodus).
+  useEffect(() => {
+    if (process.env.EXPO_OS !== 'android') return;
+    void Promise.resolve(SystemUI.setBackgroundColorAsync(c.bg)).catch(() => { /* Farbwert nicht unterstützt. */ });
+  }, [c.bg]);
   useEffect(() => {
     let active = true;
     tutorialSeen().catch(() => false).then(value => { if (active) setSeen(value); });
