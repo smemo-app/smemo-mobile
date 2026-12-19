@@ -22,14 +22,6 @@ before(async () => {
         response.setHeader('Set-Cookie', ['smemo_sid=test-session; HttpOnly; Secure; Path=/', 'smemo_csrf=test-csrf; Secure; Path=/']);
         response.end(JSON.stringify({ ok: true, csrf_token: 'test-csrf' }));
       }
-    } else if (request.url === '/api/auth/login/recovery') {
-      const input = JSON.parse(body);
-      if (input.username !== 'mobile' || input.code !== 'RECOVERY-CODE') {
-        response.writeHead(401).end(JSON.stringify({ detail: 'Wiederherstellungscode ungültig.' }));
-      } else {
-        response.setHeader('Set-Cookie', ['smemo_sid=test-session; HttpOnly; Secure; Path=/', 'smemo_csrf=test-csrf; Secure; Path=/']);
-        response.end(JSON.stringify({ ok: true, csrf_token: 'test-csrf' }));
-      }
     } else if (request.headers.authorization !== 'Bearer test-session') {
       response.writeHead(401).end(JSON.stringify({ detail: 'Unauthorized' }));
     } else if (request.url === '/api/auth/logout') {
@@ -145,19 +137,6 @@ test('login submits only the account and optional code, verifies the session and
   await createApi(current).logout();
   assert.equal(calls.at(-1).path, '/api/auth/logout');
   assert.equal(calls.at(-1).authorization, 'Bearer test-session');
-});
-
-test('recovery login works without a password and hits the recovery endpoint', async () => {
-  const current = await verifyAccount(
-    { url: baseUrl },
-    baseUrl,
-    { username: ' mobile ', password: '', recoveryCode: ' RECOVERY-CODE ' },
-  );
-  const call = calls.at(-2);
-  assert.equal(call.path, '/api/auth/login/recovery');
-  assert.equal(call.authorization, undefined);
-  assert.deepEqual(JSON.parse(call.body), { username: 'mobile', code: 'RECOVERY-CODE' });
-  assert.deepEqual(current, { url: baseUrl, username: 'mobile', sessionToken: 'test-session', csrfToken: 'test-csrf' });
 });
 
 test('never forward a session when changing server or account', async () => {

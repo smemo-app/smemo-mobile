@@ -1,5 +1,5 @@
 export type Connection = { url: string; username?: string; sessionToken?: string; csrfToken?: string };
-export type LoginCredentials = { username: string; password: string; totp?: string; recoveryCode?: string };
+export type LoginCredentials = { username: string; password: string; totp?: string };
 
 export type Folder = { id: string; name: string; parent_id?: string | null };
 

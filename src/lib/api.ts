@@ -60,16 +60,8 @@ export async function verifyAccount(current: Connection, address: string, creden
   const username = credentials.username.trim();
   if (!username) throw new Error('Bitte gib deinen Benutzernamen ein.');
   const totp = credentials.totp?.trim() || undefined;
-  const recoveryCode = credentials.recoveryCode?.trim() || undefined;
   let next: Connection;
-  if (recoveryCode) {
-    // Notfallzugang: passwortlose Konten brauchen kein Passwort.
-    next = await createApi({ url }).loginWithRecovery({
-      username,
-      code: recoveryCode,
-      password: credentials.password || undefined,
-    });
-  } else if (credentials.password) {
+  if (credentials.password) {
     next = await createApi({ url }).login({ username, password: credentials.password, totp });
   } else {
     if (totp || !current.sessionToken || url !== current.url || username !== current.username) {
@@ -149,33 +141,12 @@ export function createApi(connection: Connection) {
         if (result?.next === 'webauthn') {
           throw new Error(
             'Dieses Konto verlangt einen Hardware-Schlüssel (WebAuthn). ' +
-            'Melde dich in der Web-App mit Passkey an – oder nutze, falls aktiv, den ' +
-            '2FA-Code oder einen Wiederherstellungscode.',
+            'Melde dich in der Web-App mit Passkey an – oder nutze, falls aktiv, den 2FA-Code.',
           );
         }
         throw new Error('Der Server hat keine nutzbare Anmeldesitzung geliefert.');
       }
       return { url: connection.url, username: credentials.username.trim(), sessionToken, csrfToken: result.csrf_token || '' };
-    },
-    loginWithRecovery: async (input: { username: string; code: string; password?: string }): Promise<Connection> => {
-      let sessionToken = '';
-      const result = await request<{ csrf_token?: string; next?: string }>('/auth/login/recovery', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: input.username, code: input.code, password: input.password }),
-      }, 20_000, response => {
-        const cookies = response.headers.getSetCookie?.() ?? [response.headers.get('set-cookie') || ''];
-        for (const cookie of cookies) {
-          const match = cookie.match(/(?:^|,\s*)smemo_sid=([^;,\s]+)/);
-          if (match) sessionToken = match[1];
-        }
-      });
-      if (!sessionToken) {
-        if (result?.next === 'password') {
-          throw new Error('Für dieses Konto ist zusätzlich das Passwort erforderlich.');
-        }
-        throw new Error('Wiederherstellungscode ungültig oder Konto nicht nutzbar.');
-      }
-      return { url: connection.url, username: input.username.trim(), sessionToken, csrfToken: result.csrf_token || '' };
     },
     logout: () => request('/auth/logout', { method: 'POST' }),
     // A public health check cannot verify an account session.
