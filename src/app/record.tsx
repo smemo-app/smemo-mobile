@@ -9,17 +9,18 @@ import { Host, Picker } from '@expo/ui';
 import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
 import { Button, ErrorNotice, Input, Loading, Screen } from '@/components/ui';
 import { DraftPlayer } from '@/components/draft-player';
+import { LanguageField } from '@/components/language-field';
 import { Icon } from '@/components/icon';
 import { useApi, useConnection } from '@/lib/connection';
 import { useSettings } from '@/lib/settings';
-import { errorMessage, timestamp, type AudioFile, type RecordingPause } from '@/lib/types';
+import { errorMessage, timestamp, type AudioFile, type LanguageMode, type RecordingPause } from '@/lib/types';
 import { uploadPercent } from '@/lib/upload-progress';
 import { useRecordingCheck } from '@/lib/recording-check-preferences';
 import { beginRecordingCheck, recordingCheckStatus, confirmRecordingCheck, beginRecordingPause,
   finishRecordingPause, type RecordingCheck, type OpenRecordingPause } from '@/lib/recording-check';
 import { motion, radius, size, space, type, usePalette } from '@/theme';
 
-type Draft = AudioFile & { title: string; language: string; speakers?: number; speakersLocked?: boolean; durationMs?: number; recordingPauses?: RecordingPause[] };
+type Draft = AudioFile & { title: string; language: string; languageMode?: LanguageMode; speakers?: number; speakersLocked?: boolean; durationMs?: number; recordingPauses?: RecordingPause[] };
 type NativeFinish = { url: string | null; hasError: boolean; error: string | null };
 // UploadStart accepts 0 (automatic) through 20.
 const speakerCounts = Array.from({ length: 21 }, (_, count) => count);
@@ -54,6 +55,7 @@ export default function RecordScreen() {
   const checkPreferences = useRecordingCheck();
   const [title, setTitle] = useState('');
   const [language, setLanguage] = useState('');
+  const [languageMode, setLanguageMode] = useState<LanguageMode>('single');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -75,7 +77,7 @@ export default function RecordScreen() {
   const announced = useRef(new Set<number>());
   const operating = useRef(false);
   const stopCompletion = useRef<((result: NativeFinish) => void) | null>(null);
-  const metadata = useRef({ title, language, durationMs: 0 });
+  const metadata = useRef({ title, language, languageMode, durationMs: 0 });
   const finalizePause = useCallback(() => {
     if (!openPause.current) return;
     completedPauses.current.push(finishRecordingPause(openPause.current, performance.now()));
@@ -104,7 +106,7 @@ export default function RecordScreen() {
     }
   });
   const state = useAudioRecorderState(recorder, 150);
-  useEffect(() => { metadata.current = { title, language, durationMs: state.durationMillis }; }, [title, language, state.durationMillis]);
+  useEffect(() => { metadata.current = { title, language, languageMode, durationMs: state.durationMillis }; }, [title, language, languageMode, state.durationMillis]);
   useEffect(() => {
     if (!state.isRecording) return;
     const timer = setInterval(() => {
@@ -133,7 +135,7 @@ export default function RecordScreen() {
               saved.speakers = resume.speakers;
               saved.speakersLocked = true;
             }
-            setDraft(saved); setTitle(saved.title || ''); setLanguage(saved.language || '');
+            setDraft(saved); setTitle(saved.title || ''); setLanguage(saved.language || ''); setLanguageMode(saved.languageMode === 'multi' ? 'multi' : 'single');
             setPauses(saved.recordingPauses || []); setDraftSaved(true);
           }
         }
@@ -155,10 +157,11 @@ export default function RecordScreen() {
       try { saveDraft(next); setDraftSaved(true); } catch (e) { setDraftSaved(false); setError(errorMessage(e)); }
     }
   }
-  function updateLanguage(value: string) {
-    setLanguage(value); metadata.current.language = value;
+  function updateLanguage(nextLanguage: string, nextMode: LanguageMode) {
+    setLanguage(nextLanguage); setLanguageMode(nextMode);
+    metadata.current.language = nextLanguage; metadata.current.languageMode = nextMode;
     if (draft) {
-      const next = { ...draft, title, language: value }; setDraft(next);
+      const next = { ...draft, title, language: nextLanguage, languageMode: nextMode }; setDraft(next);
       try { saveDraft(next); setDraftSaved(true); } catch (e) { setDraftSaved(false); setError(errorMessage(e)); }
     }
   }
@@ -308,7 +311,7 @@ export default function RecordScreen() {
         } catch { /* neu starten */ }
       }
       if (!uploadId) {
-        const created = await api.uploadStart({ filename: draft.name, size, title: title.trim(), language, speakers, recording_pauses: draft.recordingPauses || [] });
+        const created = await api.uploadStart({ filename: draft.name, size, title: title.trim(), language, language_mode: languageMode, speakers, recording_pauses: draft.recordingPauses || [] });
         uploadId = created.upload_id;
         try { if (stateFile.exists) stateFile.delete(); stateFile.create(); } catch { /* optional */ }
         try { await stateFile.write(JSON.stringify({ upload_id: uploadId, filename: draft.name, size, uri: draft.uri, speakers })); } catch { /* optional */ }
@@ -349,7 +352,7 @@ export default function RecordScreen() {
       const extension = file.name.split('.').pop()?.toLowerCase() || 'm4a';
       const destination = new File(Paths.document, 'smemo-import-' + Date.now() + '.' + extension.replace(/[^a-z0-9]/g, ''));
       await new File(file.uri).copy(destination);
-      const next: Draft = { uri: destination.uri, name: file.name, mimeType: file.mimeType || 'application/octet-stream', size: file.size, title, language, recordingPauses: [] };
+      const next: Draft = { uri: destination.uri, name: file.name, mimeType: file.mimeType || 'application/octet-stream', size: file.size, title, language, languageMode, recordingPauses: [] };
       saveDraft(next); setDraft(next);
       setDraftSaved(true); setPauses([]); setNotice('');
     } catch (e) { setError(errorMessage(e)); }
@@ -369,12 +372,6 @@ export default function RecordScreen() {
     ]);
   }
   if (process.env.EXPO_OS === 'web') return <Screen><Text style={[type.title, { color: c.text }]}>{t('record.webOnlyTitle')}</Text><Text style={[type.body, { color: c.muted }]}>{t('record.webOnlyBody')}</Text></Screen>;
-  const languageOptions = [
-    { value: '', label: t('record.langAuto') },
-    { value: 'de', label: t('record.langDe') },
-    { value: 'gsw', label: t('record.langGsw') },
-    { value: 'en', label: t('record.langEn') },
-  ];
   const checkFrequency = checkPreferences.intervalMinutes === 1 ? t('record.checkEvery') : t('record.checkEveryN', { count: checkPreferences.intervalMinutes });
   return <><Screen accessibilityElementsHidden={countdown !== null} importantForAccessibility={countdown !== null ? 'no-hide-descendants' : 'auto'}>
     {!draftReady ? <Loading label={t('record.preparing')} /> : draft ? <View style={{ gap: space.md }}>
@@ -438,9 +435,8 @@ export default function RecordScreen() {
     </View>}
     {!capturing && <View style={{ gap: space.lg }}>
       <Input label={t('record.titleLabel')} value={title} onChangeText={updateTitle} placeholder={t('record.titlePlaceholder')} maxLength={200} editable={!busy && !capturing} testID="record-title" />
-      <View style={{ gap: space.xxs }}><Text style={[type.subhead, { color: c.muted }]}>{t('record.language')}</Text><Host matchContents seedColor={c.accent}><Picker selectedValue={language} onValueChange={updateLanguage} enabled={!busy && !capturing} accessibilityLabel={t('record.languageLabel')} testID="record-language">
-        {languageOptions.map(item => <Picker.Item key={item.value} value={item.value} label={item.label} />)}
-      </Picker></Host></View>
+      <LanguageField label={t('record.language')} language={language} languageMode={languageMode} onChange={updateLanguage}
+        enabled={!busy && !capturing} accessibilityLabel={t('record.languageLabel')} testID="record-language" />
       {draft && <View style={{ gap: space.xxs }}>
         <Text style={[type.subhead, { color: c.muted }]}>{t('record.speakers')}</Text>
         <Host matchContents seedColor={c.accent}>

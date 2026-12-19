@@ -1,16 +1,20 @@
 import { ChatTagEditor } from '@/components/chat-tag-editor';
 import { type ComponentRef, useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, RefreshControl, type ScrollView, Share, Text, TextInput, View } from 'react-native';
+import { Host, Picker } from '@expo/ui';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Button, Chip, FavoriteButton, EmptyState, ErrorNotice, IconButton, Input, Loading, Screen, Segmented } from '@/components/ui';
+import { LanguageField } from '@/components/language-field';
 import { Icon } from '@/components/icon';
 import { FolderPicker } from '@/components/folder-picker';
 import { SpeakerAssignments } from '@/components/speaker-assignments';
+import { VoiceWizard } from '@/components/voice-wizard';
 import { StatusBadge } from '@/components/status-badge';
 import { AnalysisContent } from '@/components/analysis-content';
 import { useApi, useConnection } from '@/lib/connection';
 import { useSettings } from '@/lib/settings';
-import { activeStatuses, errorMessage, timestamp, type Analysis, type Folder, type RecordingPause, type SessionDetail } from '@/lib/types';
+import { activeStatuses, errorMessage, timestamp, type Analysis, type Folder, type LanguageMode, type RecordingPause, type SessionDetail, type SpeakerVariant } from '@/lib/types';
+import { isLanguageCode, languageFlag, languageLabelKeys } from '@/lib/languages';
 import { folderPaths } from '@/lib/folders';
 import { durationLabel, searchable } from '@/lib/presentation';
 import { sourceSegment, sourceTime } from '@/lib/transcript-position';
@@ -22,6 +26,8 @@ function pauseTime(value: string) {
     day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
   }) : '';
 }
+
+const speakerCounts = Array.from({ length: 21 }, (_, count) => count);
 
 function RecordingLog({ pauses }: { pauses: RecordingPause[] }) {
   const c = usePalette();
@@ -80,6 +86,12 @@ export default function SessionScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<'overview' | 'transcript'>(ms === undefined ? 'overview' : 'transcript');
   const [query, setQuery] = useState('');
+  const [wizardOpen, setWizardOpen] = useState(false);
+  // Verarbeitungs-Vorgaben; null bedeutet „noch nicht geändert“.
+  const [languageDraft, setLanguageDraft] = useState<string | null>(null);
+  const [languageModeDraft, setLanguageModeDraft] = useState<LanguageMode | null>(null);
+  const [speakerDraft, setSpeakerDraft] = useState<number | null>(null);
+  const [pending, setPending] = useState<'' | 'reprocess' | 'rediarize' | 'variant'>('');
   useFocusEffect(useCallback(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -111,6 +123,21 @@ export default function SessionScreen() {
   const speakers = Array.from(new Set((detail?.segments || []).map(s => s.speaker_key || s.speaker_label || '')));
   const processing = !!detail && activeStatuses.has(detail.session.status);
   const analyzing = !!detail?.analyses.some(a => a.status === 'running');
+  const variants = detail?.variants ?? [];
+  const hasFast = variants.includes('fast');
+  const hasWord = variants.includes('word');
+  const activeVariant: SpeakerVariant = detail?.session.active_variant ?? 'fast';
+  const sessionLanguage = detail?.session.language ?? detail?.session.processed_language ?? '';
+  const sessionMode: LanguageMode = detail?.session.language_mode === 'multi' ? 'multi' : 'single';
+  const languageValue = languageDraft ?? sessionLanguage;
+  const languageModeValue = languageModeDraft ?? sessionMode;
+  const processedMode: LanguageMode = detail?.session.processed_language_mode === 'multi' ? 'multi' : 'single';
+  const speakerValue = speakerDraft ?? detail?.session.processed_speaker_count ?? 0;
+  const reprocessChanged = !!detail && (languageValue !== (detail.session.processed_language ?? '') ||
+    languageModeValue !== processedMode ||
+    speakerValue !== (detail.session.processed_speaker_count ?? 0));
+  // Wort-genau wird nur vorgeschlagen, wenn bisher schnell gerechnet wurde.
+  const wordSuggested = detail?.session.speaker_mode === 'fast' && !hasWord;
   // Jede fertige Auswertung lässt sich direkt an ihrer Karte teilen. Der Knopf
   // in der Kopfzeile teilt dagegen alles auf einmal und ist nur sinnvoll, wenn
   // es genau einen Eintrag gibt – oder beim Transkript als Ganzes.
@@ -188,6 +215,36 @@ export default function SessionScreen() {
       setDetail(current => current ? { ...current, session: data.session } : current);
     } catch (e) { setError(errorMessage(e)); }
   }
+  async function switchVariant(variant: SpeakerVariant) {
+    if (!detail || detail.session.active_variant === variant) return;
+    setPending('variant');
+    try {
+      const updated = await api.setActiveVariant(detail.session.id, variant);
+      setDetail(updated);
+      setError('');
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setPending(''); }
+  }
+  async function runReprocess() {
+    if (!detail) return;
+    setPending('reprocess');
+    try {
+      const updated = await api.reprocess(detail.session.id, { language: languageValue, speakers: speakerValue, language_mode: languageModeValue });
+      setDetail(updated);
+      setRefresh(n => n + 1);
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setPending(''); }
+  }
+  async function runRediarize(wordAlignment: boolean) {
+    if (!detail) return;
+    setPending('rediarize');
+    try {
+      const updated = await api.rediarize(detail.session.id, { speakers: speakerValue, word_alignment: wordAlignment });
+      setDetail(updated);
+      setRefresh(n => n + 1);
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setPending(''); }
+  }
   function confirmDeleteAnalysis(analysis: Analysis) {
     const title = analysis.title || t('session.tabAnalyses');
     const running = analysis.status === 'running';
@@ -257,6 +314,48 @@ export default function SessionScreen() {
         try { await api.reprocess(id); setRefresh(n => n + 1); } catch (e) { setError(errorMessage(e)); }
         finally { setBusy(false); }
       }} />}
+      {!processing && variants.length > 0 && <View style={{ backgroundColor: c.surface, borderRadius: radius.lg, padding: space.md, gap: space.md }}>
+        <Text style={[type.headline, { color: c.text }]}>{t('session.processingSection')}</Text>
+        {hasFast && hasWord && <View style={{ gap: space.xs }}>
+          <Text style={[type.subhead, { color: c.muted }]}>{t('session.variantTitle')}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+            <Chip label={t('session.variantFast')} selected={activeVariant === 'fast'} disabled={pending !== ''} testID="variant-fast" onPress={() => { void switchVariant('fast'); }} />
+            <Chip label={t('session.variantWord')} selected={activeVariant === 'word'} disabled={pending !== ''} testID="variant-word" onPress={() => { void switchVariant('word'); }} />
+          </View>
+          <Text style={[type.caption, { color: c.muted }]}>{t('session.variantActive', { variant: activeVariant === 'word' ? t('session.variantWord') : t('session.variantFast') })}</Text>
+          <Text style={[type.caption, { color: c.muted }]}>{t('session.variantHint')}</Text>
+        </View>}
+        <View style={{ gap: space.xs }}>
+          <LanguageField label={t('session.language')} language={languageValue} languageMode={languageModeValue}
+            onChange={(nextLanguage, nextMode) => { setLanguageDraft(nextLanguage); setLanguageModeDraft(nextMode); }}
+            enabled={pending === ''} accessibilityLabel={t('session.language')} testID="session-language" />
+          <Text style={[type.caption, { color: c.muted }]}>
+            {isLanguageCode(languageValue) ? t(languageLabelKeys[languageValue])
+              : languageModeValue === 'multi' ? t('session.langAutoMulti') : t('session.langAutoSingle')}
+          </Text>
+        </View>
+        <View style={{ gap: space.xs }}>
+          <Text style={[type.subhead, { color: c.muted }]}>{t('session.speakers')}</Text>
+          <Host matchContents seedColor={c.accent}>
+            <Picker selectedValue={speakerValue} onValueChange={value => setSpeakerDraft(Number(value))} enabled={pending === ''}
+              accessibilityLabel={t('session.speakers')} testID="session-speakers">
+              {speakerCounts.map(count => <Picker.Item key={count} value={count} label={count ? String(count) : t('record.auto')} />)}
+            </Picker>
+          </Host>
+        </View>
+        <View style={{ gap: space.xs }}>
+          <Button title={t('session.reprocessNow')} icon="retry" busy={pending === 'reprocess'} disabled={pending !== '' || !reprocessChanged}
+            onPress={() => { void runReprocess(); }} testID="session-reprocess" />
+          <Text style={[type.caption, { color: c.muted }]}>{reprocessChanged ? t('session.reprocessReady') : t('session.reprocessHint')}</Text>
+        </View>
+        <View style={{ gap: space.xs }}>
+          <Button title={wordSuggested ? t('session.rediarizeWord') : t('session.rediarize')} variant="secondary" icon="wave"
+            busy={pending === 'rediarize'} disabled={pending !== ''} onPress={() => { void runRediarize(wordSuggested); }} testID="session-rediarize" />
+          <Text style={[type.caption, { color: c.muted }]}>{wordSuggested ? t('session.rediarizeWordHint') : t('session.rediarizeHint')}</Text>
+        </View>
+        <Button title={t('wizard.title')} icon="person" variant="secondary" disabled={!detail.clusters?.length || pending !== ''}
+          onPress={() => setWizardOpen(true)} testID="session-voice-wizard" />
+      </View>}
       {!!detail.clusters?.length && !processing && <SpeakerAssignments key={id} detail={detail} onSaved={updated => {
         setDetail(updated);
         setRefresh(value => value + 1);
@@ -284,6 +383,7 @@ export default function SessionScreen() {
           {!!query && <IconButton label={t('search.clear')} icon="close" onPress={() => setQuery('')} />}
         </View>
         {!!query && <Text style={[type.caption, { color: c.muted }]}>{segments.length === 1 ? t('session.matchOne', { count: segments.length }) : t('session.matchMany', { count: segments.length })}</Text>}
+        {detail.session.language_mode === 'multi' && <Text style={[type.caption, { color: c.muted }]}>{t('session.multiHint')}</Text>}
         {segments.map(segment => {
           const highlighted = segment === source;
           return <View key={segment.id} testID={highlighted ? 'transcript-source' : undefined}
@@ -295,7 +395,7 @@ export default function SessionScreen() {
             } : undefined}
             style={{ ...(highlighted && { backgroundColor: c.tint, padding: space.sm, borderRadius: radius.md }), flexDirection: 'row', gap: space.md, paddingBottom: space.lg, borderBottomWidth: 0.5, borderColor: c.line }}>
           <View style={{ width: size.avatar, height: size.avatar, borderRadius: radius.pill, backgroundColor: speakers.indexOf(segment.speaker_key || segment.speaker_label || '') % 2 ? c.violetTint : c.tint, alignItems: 'center', justifyContent: 'center' }}><Icon name="person" color={speakers.indexOf(segment.speaker_key || segment.speaker_label || '') % 2 ? c.violet : c.accent} size={size.smallIcon} /></View>
-          <View style={{ flex: 1, gap: space.xs }}><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, alignItems: 'center' }}><Text style={[type.headline, { color: c.text }]}>{segment.speaker_label || t('session.speaker')}</Text><Text style={[type.caption, { color: c.muted, fontVariant: ['tabular-nums'] }]}>{timestamp(segment.start_ms)}</Text></View><Text selectable style={[type.body, { color: c.text }]}>{segment.text}</Text></View>
+          <View style={{ flex: 1, gap: space.xs }}><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, alignItems: 'center' }}><Text style={[type.headline, { color: c.text }]}>{segment.speaker_label || t('session.speaker')}</Text><Text style={[type.caption, { color: c.muted, fontVariant: ['tabular-nums'] }]}>{timestamp(segment.start_ms)}</Text>{detail.session.language_mode === 'multi' && segment.language ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xxs, paddingHorizontal: space.xs, borderRadius: radius.pill, backgroundColor: c.inset }}>{!!languageFlag(segment.language) && <Text style={[type.caption, { color: c.muted }]}>{languageFlag(segment.language)}</Text>}<Text style={[type.caption, { color: c.muted }]}>{segment.language}</Text></View> : null}</View><Text selectable style={[type.body, { color: c.text }]}>{segment.text}</Text></View>
         </View>;
         })}
         {!segments.length && <EmptyState title={query ? t('session.notFoundTitle') : t('session.transcriptComingTitle')} message={query ? t('session.notFoundMessage') : t('session.transcriptComingMessage')} icon={query ? 'search' : 'text'} />}
@@ -304,5 +404,9 @@ export default function SessionScreen() {
     {detail && <FolderPicker visible={folderOpen} folders={folders} selected={detail.session.folder_id ?? null} title={t('session.moveTitle')}
       onClose={() => setFolderOpen(false)} onSelect={folderId => { void moveTo(folderId); }}
       onCreate={createFolder} onRename={renameFolder} onDelete={deleteFolder} />}
+    {detail && wizardOpen && <VoiceWizard detail={detail} onSaved={updated => {
+      setDetail(updated);
+      setRefresh(value => value + 1);
+    }} onClose={() => setWizardOpen(false)} />}
   </Screen>;
 }

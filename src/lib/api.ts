@@ -11,6 +11,7 @@ import type {
   DevicePoll,
   DeviceStart,
   Folder,
+  LanguageMode,
   LlmProviders,
   LoginCredentials,
   Prompt,
@@ -18,6 +19,7 @@ import type {
   RecordingPause,
   Session,
   SessionDetail,
+  SpeakerVariant,
   Tag,
   VoiceProfile,
 } from './types';
@@ -220,11 +222,29 @@ export function createApi(connection: Connection) {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       }),
     detail: (id: string) => request<SessionDetail>(`/sessions/${encodeURIComponent(id)}`),
+    // Nur die angezeigte Variante umschalten (400, solange nicht berechnet).
+    setActiveVariant: (id: string, variant: SpeakerVariant) =>
+      request<SessionDetail>(`/sessions/${encodeURIComponent(id)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active_variant: variant }),
+      }),
+    // Auth-Header für die native Audiowiedergabe (expo-audio lädt die Datei selbst).
+    audioSource: (id: string, track?: string) => {
+      const headers: Record<string, string> = {};
+      if (connection.sessionToken) headers.Authorization = `Bearer ${connection.sessionToken}`;
+      if (connection.csrfToken) headers['X-CSRF-Token'] = connection.csrfToken;
+      const suffix = track ? `?track=${encodeURIComponent(track)}` : '';
+      return { uri: `${connection.url}/api/sessions/${encodeURIComponent(id)}/audio${suffix}`, headers };
+    },
     profiles: () => request<{ profiles: VoiceProfile[] }>('/profiles'),
     updateSpeaker: (id: string, clusterId: string, payload: { label: string; role?: string; profile_id?: string | null; remember?: boolean }) =>
       request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/speakers/${encodeURIComponent(clusterId)}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...payload, remember: payload.remember === true && !payload.profile_id }),
+      }),
+    // Zwei erkannte Sprecher zu einer Person zusammenführen (gleiche Stimme).
+    mergeSpeakers: (id: string, payload: { source_cluster_id: string; target_cluster_id: string }) =>
+      request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/speakers/merge`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       }),
     prompts: () => request<{ prompts: Prompt[] }>('/prompts'),
     // LLM-Provider und installierte Modelle für die Auswahl bei Auswertungen.
@@ -240,14 +260,23 @@ export function createApi(connection: Connection) {
     }),
     cancelAnalysis: (id: string) => request(`/analyses/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
     deleteAnalysis: (id: string) => request(`/analyses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-    reprocess: (id: string) => request(`/sessions/${encodeURIComponent(id)}/reprocess`, { method: 'POST' }),
-    upload: async (file: AudioFile, title: string, language: string) => {
+    reprocess: (id: string, payload: { speakers?: number; language?: string; language_mode?: LanguageMode } = {}) =>
+      request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/reprocess`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
+    // Sprecher neu berechnen – ohne STT. word_alignment erzwingt einmalig die wort-genaue Variante.
+    rediarize: (id: string, payload: { speakers?: number; word_alignment?: boolean } = {}) =>
+      request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/rediarize`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }),
+    upload: async (file: AudioFile, title: string, language: string, languageMode: LanguageMode = 'single') => {
       const { File } = await import('expo-file-system');
       const form = new FormData();
       // Expo 58's fetch expects a Blob-compatible File, not the legacy RN URI descriptor.
       form.append('file', new File(file.uri), file.name);
       form.append('title', title.trim());
       form.append('language', language);
+      form.append('language_mode', languageMode);
       form.append('speakers', '0');
       return request<SessionDetail>('/sessions', { method: 'POST', body: form }, 180_000);
     },
@@ -267,7 +296,7 @@ export function createApi(connection: Connection) {
       }),
     deleteChat: (id: string) => request(`/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     ragSources: () => request<{ retrieval: boolean; mode: string; sources: RagSource[] }>('/rag/sources'),
-    uploadStart: (meta: { filename: string; size: number; title?: string; language?: string; speakers?: number; auto_analyze?: boolean; recording_pauses?: RecordingPause[] }) =>
+    uploadStart: (meta: { filename: string; size: number; title?: string; language?: string; language_mode?: LanguageMode; speakers?: number; auto_analyze?: boolean; recording_pauses?: RecordingPause[] }) =>
       request<{ upload_id: string; session_id: string }>('/uploads', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(meta),
       }),

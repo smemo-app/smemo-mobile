@@ -22,6 +22,13 @@ export type DevicePoll = {
 
 export type Folder = { id: string; name: string; parent_id?: string | null };
 
+// Sprecher-Varianten: schnell (segmentgenau) oder wort-genau.
+export type SpeakerVariant = 'fast' | 'word';
+
+// Spracherkennung: einsprachig (fest oder automatisch) oder mehrsprachig
+// (Sprache je Transkript-Zeile).
+export type LanguageMode = 'single' | 'multi';
+
 export type Session = {
   folder_id?: string | null;
   id: string;
@@ -34,6 +41,16 @@ export type Session = {
   error: string;
   favorite?: boolean;
   tags?: Tag[];
+  // Gewünschte Sprache (Code oder "" für automatisch) und Erkennungsmodus.
+  language?: string;
+  language_mode?: LanguageMode;
+  // Verarbeitungs-Status (nach dem Transkript gefüllt): welche Variante gerade
+  // angezeigt wird und mit welchen Vorgaben zuletzt verarbeitet wurde.
+  speaker_mode?: string;
+  active_variant?: SpeakerVariant;
+  processed_language?: string;
+  processed_language_mode?: LanguageMode | '';
+  processed_speaker_count?: number;
 };
 
 export type Segment = {
@@ -43,6 +60,8 @@ export type Segment = {
   text: string;
   speaker_label: string;
   speaker_key?: string;
+  // In mehrsprachigen Sessions: erkannter Sprachcode dieser Zeile.
+  language?: string;
 };
 
 export type Analysis = {
@@ -80,6 +99,8 @@ export type SessionDetail = {
   segments: Segment[];
   analyses: Analysis[];
   tags?: Tag[];
+  // Berechnete Sprecher-Varianten dieser Session (z. B. ["fast", "word"]).
+  variants?: SpeakerVariant[];
 };
 
 export type Prompt = { key: string; title: string; description: string; source?: string; provider?: string; model?: string; categories?: string[] };
