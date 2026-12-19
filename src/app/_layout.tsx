@@ -4,15 +4,16 @@ import { tutorialSeen } from '@/lib/tutorial';
 import { Stack } from 'expo-router/stack';
 import { ThemeProvider, DefaultTheme, DarkTheme } from 'expo-router/react-navigation';
 import { StatusBar } from 'expo-status-bar';
-import { useColorScheme } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { ConnectionProvider, useConnection } from '@/lib/connection';
 import { RecordingCheckProvider } from '@/lib/recording-check-preferences';
-import { usePalette } from '@/theme';
+import { SettingsProvider, useSettings } from '@/lib/settings';
+import { useAppColorScheme, usePalette } from '@/theme';
 
 function Navigation() {
   const { ready } = useConnection();
-  const scheme = useColorScheme();
+  const { t } = useSettings();
+  const scheme = useAppColorScheme();
   const c = usePalette();
   const reduced = useReducedMotion();
   const [seen, setSeen] = useState<boolean | null>(null);
@@ -40,14 +41,14 @@ function Navigation() {
       headerBackButtonDisplayMode: 'minimal', ...(reduced ? { animation: 'fade' as const } : {}) }}>
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="tutorial" options={{ title: 'App-Tutorial', headerBackVisible: false, animation: 'none' }} />
-      <Stack.Screen name="record" options={{ title: 'Aufnahme', presentation: 'modal' }} />
-      <Stack.Screen name="session/[id]" options={{ title: 'Gespräch' }} />
-      <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
-      <Stack.Screen name="analysis/[id]" options={{ title: 'Neue Auswertung', presentation: 'formSheet', sheetAllowedDetents: [1], sheetGrabberVisible: true }} />
+      <Stack.Screen name="tutorial" options={{ title: t('tutorial.title'), headerBackVisible: false, animation: 'none' }} />
+      <Stack.Screen name="record" options={{ title: t('record.title'), presentation: 'modal' }} />
+      <Stack.Screen name="session/[id]" options={{ title: t('session.title') }} />
+      <Stack.Screen name="chat/[id]" options={{ title: t('tabs.chat') }} />
+      <Stack.Screen name="analysis/[id]" options={{ title: t('analysis.title'), presentation: 'formSheet', sheetAllowedDetents: [1], sheetGrabberVisible: true }} />
     </Stack>
   </ThemeProvider>;
 }
 export default function Layout() {
-  return <ConnectionProvider><RecordingCheckProvider><Navigation /></RecordingCheckProvider></ConnectionProvider>;
+  return <SettingsProvider><ConnectionProvider><RecordingCheckProvider><Navigation /></RecordingCheckProvider></ConnectionProvider></SettingsProvider>;
 }

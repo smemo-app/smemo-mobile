@@ -26,6 +26,12 @@ Mit ImageMagick 7 lassen sich die mitgelieferten PNGs bei Bedarf über
 - Chatoptionen und Tagbearbeitung lassen sich aufklappen, damit Verlauf und
   Auswertungen mehr Platz erhalten.
 - Chatquellen öffnen den passenden Transkriptabschnitt mit einer Markierung.
+- Die Startseite zeigt die drei jüngsten Aufnahmen und darunter den Ordnerbaum.
+  Ordner lassen sich dort anlegen, umbenennen und verschieben; gelöscht wird nur
+  nach Rückfrage und nur, wenn der Ordner keine Aufnahmen mehr enthält.
+- Im Chat wählt man den Kontext über denselben Ordnerbaum statt einer flachen Liste.
+- KI-Auswertungen lassen sich nach Rückfrage löschen. Beim Erstellen wird ein
+  installiertes Modell mit Stärke- und Geschwindigkeits-Hinweis wie im Web gewählt.
 - Uploadfortschritt basiert auf bestätigten Server-Bytes. Fortgesetzte Uploads
   beginnen beim gespeicherten Serverstand; der Entwurf bleibt bei Fehlern erhalten.
 - Zurückhaltendes Druckfeedback berücksichtigt reduzierte Bewegung. Die
@@ -33,10 +39,13 @@ Mit ImageMagick 7 lassen sich die mitgelieferten PNGs bei Bedarf über
 - Der reguläre Einstieg führt zu den Gesprächen. Benutzeranmeldung, sichere
   Sitzungen und die Verbindung zum eigenen Server bleiben erhalten.
 - Ein Tutorial führt beim ersten normalen Start durch sechs Schritte. Es lässt
-  sich überspringen und unter „Verbindung“ erneut öffnen. Ein Speicherfehler
+  sich überspringen und unter „Einstellungen“ erneut öffnen. Ein Speicherfehler
   verhindert die weitere Nutzung der App nicht.
+- Die Einstellungen sind ein eigener Tab mit Server & Anmeldung (inkl. Abmelden),
+  Darstellung (System/Hell/Dunkel), Sprache (Deutsch/Englisch), Tutorial und
+  Aufnahme-Check.
 - Der Aufnahme-Check fragt standardmäßig alle 15 Minuten nach einer Bestätigung.
-  Das Intervall lässt sich im Tutorial und unter „Verbindung“ auf 1–120 Minuten
+  Das Intervall lässt sich im Tutorial und unter „Einstellungen“ auf 1–120 Minuten
   einstellen. Nach weiteren 60 Sekunden ohne Antwort stoppt die Aufnahme und
   bleibt als lokaler Entwurf erhalten. Es erfolgt kein automatischer Upload.
 - Eine Aufnahme lässt sich pausieren und in derselben Datei fortsetzen. Während

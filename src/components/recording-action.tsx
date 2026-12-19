@@ -1,6 +1,7 @@
 import { Pressable, Text, View } from 'react-native';
 import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
 import { Icon } from './icon';
+import { useSettings } from '@/lib/settings';
 import { motion, radius, size, space, type, usePalette } from '@/theme';
 
 // A static motif, distinct from the live input meter on the recording screen.
@@ -8,10 +9,11 @@ const bars = [10, 20, 12, 28, 48, 24, 38, 60, 36, 18, 40, 54, 26, 14, 30, 38, 18
 
 export function RecordingAction({ connected, onPress }: { connected: boolean; onPress: () => void }) {
   const c = usePalette();
+  const { t } = useSettings();
   const reduced = useReducedMotion();
-  const title = connected ? 'Neue Aufnahme' : 'Server verbinden';
+  const title = connected ? t('action.newRecording') : t('action.connectServer');
   return <Pressable onPress={onPress} testID="new-recording" accessibilityLabel={title} accessibilityRole="button"
-    accessibilityHint={connected ? 'Aufnahme starten oder Audiodatei importieren' : 'Mit deinem Smemo-Konto anmelden'}>
+    accessibilityHint={connected ? t('action.newRecordingHint') : t('action.connectServerHint')}>
     {({ pressed }) => <Animated.View style={{
       transform: [{ scale: pressed && !reduced ? 0.97 : 1 }], opacity: pressed ? 0.9 : 1,
       transitionProperty: ['transform', 'opacity'], transitionDuration: reduced ? 0 : motion.press,
@@ -21,7 +23,7 @@ export function RecordingAction({ connected, onPress }: { connected: boolean; on
         paddingHorizontal: space.md, paddingVertical: space.sm, gap: space.xs, flexDirection: 'row', alignItems: 'center' }}>
         <View style={{ flex: 1, gap: space.xxs }}>
           <Text style={[type.heading, { color: c.onHero }]}>{title}</Text>
-          <Text style={[type.subhead, { color: c.heroMuted }]}>{connected ? 'Aufnehmen oder importieren' : 'Mit Smemo anmelden'}</Text>
+          <Text style={[type.subhead, { color: c.heroMuted }]}>{connected ? t('action.recordOrImport') : t('action.signInSmemo')}</Text>
         </View>
         <View accessible={false} style={{ width: size.record, alignItems: 'flex-end', justifyContent: 'center' }}>
           <View style={{ position: 'absolute', right: -space.sm, flexDirection: 'row', alignItems: 'center', gap: space.xxs }}>

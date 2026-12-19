@@ -3,9 +3,18 @@ import { createContext, useContext, useState, type Dispatch, type ReactNode, typ
 export type Period = 'all' | 'today' | 'week';
 export type Scope = { folder: string; period: Period };
 export const allSessions: Scope = { folder: '', period: 'all' };
-export const periods: { value: Period; label: string }[] = [
-  { value: 'all', label: 'Immer' }, { value: 'today', label: 'Heute' }, { value: 'week', label: '7 Tage' },
-];
+
+export function periodOptions(t: (key: string) => string): { value: Period; label: string }[] {
+  return [
+    { value: 'all', label: t('period.all') },
+    { value: 'today', label: t('period.today') },
+    { value: 'week', label: t('period.week') },
+  ];
+}
+
+export function periodLabel(t: (key: string) => string, period: Period): string {
+  return t(period === 'all' ? 'period.all' : period === 'today' ? 'period.today' : 'period.week');
+}
 
 type Library = {
   scope: Scope;

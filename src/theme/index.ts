@@ -1,6 +1,14 @@
 import { useMemo } from 'react';
 import { Platform, useColorScheme, type ColorSchemeName, type TextStyle } from 'react-native';
 import { Color } from 'expo-router';
+import { useSettings } from '@/lib/settings';
+
+// Die Darstellung aus den Einstellungen übersteuert das Geräteschema.
+export function useAppColorScheme(): ColorSchemeName | null {
+  const { theme } = useSettings();
+  const system = useColorScheme();
+  return theme === 'system' ? system : theme;
+}
 
 // Native surfaces follow system appearance; only the brand palette is fixed.
 function semanticColors(scheme: ColorSchemeName | null) {
@@ -23,7 +31,7 @@ const brand = {
   dark: { accent: '#FFAD8E', onAccent: '#361208', tint: '#45271E', success: '#99D6B7', successTint: '#203B30', danger: '#FFB3B8', dangerTint: '#48252A', hero: '#1B3853', onHero: '#FFFFFF', heroMuted: '#D0DADD', heroAccent: '#FFAD8E', audio: '#A0D3FC', audioTint: '#203B54', violet: '#D2BFFC', violetTint: '#383047' },
 } as const;
 export function usePalette() {
-  const scheme = useColorScheme();
+  const scheme = useAppColorScheme();
   const semantic = useMemo(() => semanticColors(scheme), [scheme]);
   return { ...semantic, ...brand[scheme === 'dark' ? 'dark' : 'light'] };
 }

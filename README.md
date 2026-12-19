@@ -6,7 +6,9 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 
 ## Enthalten
 
-- App-Tutorial beim ersten normalen Start, später unter „Verbindung“ erneut aufrufbar.
+- App-Tutorial beim ersten normalen Start, später unter „Einstellungen“ erneut aufrufbar.
+- Einstellungen als eigener Tab mit den Bereichen Server & Anmeldung (inkl. Abmelden), Darstellung, Sprache, Tutorial und Aufnahme-Check.
+- Darstellung frei wählbar (System, Hell, Dunkel) und Sprache umschaltbar (Deutsch/Englisch).
 - Aufnahme-Check mit einstellbarem Intervall und automatischem Sichern ohne Bestätigung.
 - Pause und Fortsetzen innerhalb einer Aufnahme mit verschlüsseltem Pausenprotokoll auf dem Server.
 - Stimmenzahl vor dem Upload wählen, Zuordnungsvorschläge prüfen, Personen und Rollen zuweisen und bei Bedarf Stimmen für künftige Gespräche merken.
@@ -16,14 +18,15 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 - Mikrofonaufnahme als M4A, Datei-Import und Multipart-Upload an `/api/sessions`.
 - Gestoppte Aufnahme/Import als lokalen Entwurf behalten; fehlgeschlagenen Upload erneut versuchen.
 - Sprache automatisch erkennen oder Deutsch, Schweizerdeutsch bzw. Englisch vorgeben.
-- Vorhandene KI-Vorlagen aus dem Backend laden und Auswertungen starten/anzeigen.
+- Vorhandene KI-Vorlagen aus dem Backend laden, installiertes Modell mit Stärke/Hinweis wählen und Auswertungen starten/anzeigen/löschen.
+- Die drei jüngsten Aufnahmen und ein Ordnerbaum mit Anlegen, Umbenennen, Verschieben und Löschen (nur leere Ordner, mit Rückfrage) auf der Startseite.
 - Fehlgeschlagene Transkriptionen erneut verarbeiten.
-- Native Tab-Navigation für Gespräche und Server-Verbindung; Aufnahme als eigener Dialog.
+- Native Tab-Navigation für Gespräche, Chat und Einstellungen; Aufnahme als eigener Dialog.
 - [Gespräche suchen und ordnen](docs/FEATURES.md) mit Ordnern, Mehrfachauswahl, Tags, Favoriten, Status und Zeitraum.
-- Suche nach Text oder Sprecher im Transkript. Im Chat lassen sich mehrere Aufnahmen als Kontext wählen, Belege direkt aufklappen und zitierte Transkriptstellen öffnen.
+- Suche nach Text oder Sprecher im Transkript. Im Chat lassen sich Aufnahmen im Kontextbaum auswählen, Belege direkt aufklappen und zitierte Transkriptstellen öffnen.
 - Mikrofonpegel aus der tatsächlichen Aufnahme und lokale Audiovorschau mit Wiedergabe und Positionsregler.
 - Lesbare Auswertungen, native Vorlagenauswahl und Teilen über den Systemdialog.
-- Systemabhängiger Hell-/Dunkelmodus, skalierbare Schrift und reduzierte Animationen bei entsprechender Geräteeinstellung.
+- Systemabhängiger oder fester Hell-/Dunkelmodus, skalierbare Schrift und reduzierte Animationen bei entsprechender Geräteeinstellung.
 
 Dies ist eine erste Entwicklungsbasis. Die Bundles und native Konfiguration wurden geprüft;
 die Android-App wurde im lokalen Emulator mit dem Backend verbunden und nach einem
@@ -107,7 +110,7 @@ https://github.com/smemo-app/smemo-mobile/releases/latest/download/Smemo-android
 
 Installation auf dem Telefon: Datei öffnen und „Trotzdem installieren" bzw.
 „Installation aus dieser Quelle zulassen" bestätigen (Android fragt einmal je
-Dateimanager/Browser). Danach unter **Verbindung** die **Server-Adresse**, den
+Dateimanager/Browser). Danach unter **Einstellungen → Server & Anmeldung** die **Server-Adresse**, den
 **Benutzernamen** und das **Passwort** des Smemo-Kontos eintragen. Falls aktiviert,
 den aktuellen **2FA-Code** ergänzen und auf **Anmelden** tippen.
 
@@ -165,7 +168,7 @@ Development-Build mit Dev-Launcher.
 
 ## Verbindung zum installierten Backend
 
-Unter **Verbindung** die HTTPS-Adresse des Servers und die Anmeldedaten der
+Unter **Einstellungen → Server & Anmeldung** die HTTPS-Adresse des Servers und die Anmeldedaten der
 Smemo-Web-App eingeben. Ein normales Benutzerkonto genügt. Bei aktivierter
 Zwei-Faktor-Authentifizierung zusätzlich den aktuellen Code eingeben. Mit
 **Anmelden** öffnen sich die Optionen zum Prüfen der Verbindung und zu den Gesprächen.
@@ -238,12 +241,14 @@ npx eas-cli@latest build --profile production --platform ios
 ## Struktur
 
 ```text
-src/app/(tabs)/        Native Tabs mit Gesprächsliste und Verbindung
+src/app/(tabs)/        Native Tabs mit Gesprächsliste, Chat und Einstellungen
 src/app/record.tsx     Aufnahme, Import, persistenter Entwurf und Vorschau
-src/app/session/       Auswertungen, Transkript und Suche
-src/app/analysis/      Native Vorlage-Auswahl als Form Sheet
-src/components/        Gemeinsame UI-Bausteine, Symbole und Audio-Vorschau
+src/app/session/       Auswertungen (mit Modellwahl und Löschen), Transkript und Suche
+src/app/analysis/      Vorlage- und Modellwahl als Form Sheet
+src/components/        Gemeinsame UI-Bausteine, Symbole, Ordnerbaum, Kontextbaum und Audio-Vorschau
 src/theme/             Semantische Farben, Marke, Typografie, Abstände und Bewegung
+src/lib/i18n.ts        Übersetzungen (Deutsch/Englisch)
+src/lib/settings.tsx   Sprache und Darstellung (System/Hell/Dunkel)
 src/lib/api.ts         Authentifizierter API-Client mit Zeitlimits und Fehlermeldungen
 src/lib/connection.tsx Verbindung und sicherer Credential-Speicher
 src/lib/types.ts       Datentypen und Statusanzeige passend zum Backend

@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View, type S
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { cubicBezier, Easing, FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { Icon, type IconName } from './icon';
+import { useSettings } from '@/lib/settings';
 import { motion, radius, size, space, type, usePalette } from '@/theme';
 
 export const contentStyle = { padding: space.md, gap: space.lg, width: '100%', maxWidth: size.maxWidth, alignSelf: 'center' } as const;
@@ -48,8 +49,9 @@ export function FavoriteButton({ favorite, onPress, label, testID, disabled }: {
   favorite: boolean; onPress: () => void; label?: string; testID?: string; disabled?: boolean;
 }) {
   const c = usePalette();
+  const { t } = useSettings();
   const reduced = useReducedMotion();
-  return <Pressable accessibilityRole="button" accessibilityLabel={label ?? 'Favorit'}
+  return <Pressable accessibilityRole="button" accessibilityLabel={label ?? t('search.favorites')}
     accessibilityState={{ selected: favorite, disabled: !!disabled }} testID={testID}
     disabled={disabled} onPress={onPress}
     style={({ pressed }) => ({ minHeight: size.touch, minWidth: size.touch, alignItems: 'center', justifyContent: 'center',
@@ -104,10 +106,11 @@ export function Input({ label, trailing, style, ...props }: TextInputProps & { l
 }
 export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: () => void }) {
   const c = usePalette();
+  const { t } = useSettings();
   if (!message) return null;
   return <View accessibilityRole="alert" style={{ padding: space.md, gap: space.xs, borderRadius: radius.lg, backgroundColor: c.dangerTint }}>
     <View style={{ flexDirection: 'row', gap: space.sm }}><Icon name="alert" color={c.danger} /><Text selectable style={[type.subhead, { flex: 1, color: c.danger }]}>{message}</Text></View>
-    {onRetry && <Button title="Erneut versuchen" icon="retry" variant="ghost" onPress={onRetry} />}
+    {onRetry && <Button title={t('common.retry')} icon="retry" variant="ghost" onPress={onRetry} />}
   </View>;
 }
 export function EmptyState({ title, message, icon = 'wave', children }: { title: string; message: string; icon?: IconName; children?: ReactNode }) {
@@ -118,9 +121,11 @@ export function EmptyState({ title, message, icon = 'wave', children }: { title:
     <Text style={[type.subhead, { color: c.muted, textAlign: 'center', maxWidth: 320 }]}>{message}</Text>{children}
   </View>;
 }
-export function Loading({ label = 'Wird geladen …' }: { label?: string }) {
+export function Loading({ label }: { label?: string }) {
   const c = usePalette();
-  return <View accessibilityRole="progressbar" accessibilityLabel={label} style={{ padding: space.xxl, gap: space.sm, alignItems: 'center' }}><ActivityIndicator color={c.accent} /><Text style={[type.subhead, { color: c.muted }]}>{label}</Text></View>;
+  const { t } = useSettings();
+  const text = label ?? t('common.loading');
+  return <View accessibilityRole="progressbar" accessibilityLabel={text} style={{ padding: space.xxl, gap: space.sm, alignItems: 'center' }}><ActivityIndicator color={c.accent} /><Text style={[type.subhead, { color: c.muted }]}>{text}</Text></View>;
 }
 // Universal Picker has menu/wheel appearances but no segmented variant.
 export function Segmented<T extends string>({ value, onChange, options, testID }: { value: T; onChange: (value: T) => void; options: { value: T; label: string }[]; testID?: string }) {

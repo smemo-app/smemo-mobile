@@ -65,7 +65,8 @@ der Suche zeigt nur Favoriten. Ein Häkchen kennzeichnet den gewählten Tagfilte
 
 ### Ohne Passwort anmelden (Geräte-Code)
 
-Für Konten, die sich nur per Passkey anmelden: Unter **Verbindung** auf
+Für Konten, die sich nur per Passkey anmelden: Unter **Einstellungen → Server
+& Anmeldung** auf
 **Geräte-Code holen** tippen. Die App zeigt einen kurzen Code. Im Browser
 anmelden (Passkey oder Passwort) und den Code dort bestätigen – die App erhält
 die Sitzung danach automatisch. Der Browser öffnet sich erst nach ein paar

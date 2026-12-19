@@ -3,6 +3,7 @@ import { Pressable, TextInput, View } from 'react-native';
 import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
 import { Icon } from './icon';
 import { IconButton } from './ui';
+import { useSettings } from '@/lib/settings';
 import { motion, radius, size, space, type, usePalette } from '@/theme';
 
 type Props = {
@@ -18,6 +19,7 @@ type Props = {
 
 export function LibrarySearch({ value, onChangeText, placeholder, label, favorites, onToggleFavorites, searchID, favoritesID }: Props) {
   const c = usePalette();
+  const { t } = useSettings();
   const reduced = useReducedMotion();
   const [focused, setFocused] = useState(false);
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
@@ -29,9 +31,9 @@ export function LibrarySearch({ value, onChangeText, placeholder, label, favorit
         accessibilityLabel={label} testID={searchID} placeholder={placeholder} placeholderTextColor={c.muted}
         autoCapitalize="none" autoCorrect={false} returnKeyType="search" selectionColor={c.accent}
         style={[type.body, { flex: 1, minHeight: size.touch, paddingVertical: space.xs, paddingHorizontal: 0, color: c.text }]} />
-      {!!value && <IconButton label="Suche löschen" icon="close" onPress={() => onChangeText('')} />}
+      {!!value && <IconButton label={t('search.clear')} icon="close" onPress={() => onChangeText('')} />}
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel="Favoriten" accessibilityHint="Nur Favoriten anzeigen oder den Filter entfernen"
+    <Pressable accessibilityRole="button" accessibilityLabel={t('search.favorites')} accessibilityHint={t('search.favoritesHint')}
       accessibilityState={{ selected: favorites }} onPress={onToggleFavorites} testID={favoritesID}
       style={({ pressed }) => ({ width: size.touch, height: size.touch, alignItems: 'center', justifyContent: 'center',
         borderRadius: radius.lg, borderCurve: 'continuous', backgroundColor: favorites ? c.accent : c.surface, opacity: pressed ? 0.8 : 1 })}>

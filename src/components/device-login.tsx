@@ -5,6 +5,7 @@ import { Button, ErrorNotice } from './ui';
 import { Icon } from './icon';
 import { createApi, normalizeUrl } from '@/lib/api';
 import { useConnection } from '@/lib/connection';
+import { useSettings } from '@/lib/settings';
 import { errorMessage, type Connection } from '@/lib/types';
 import { radius, space, type, usePalette } from '@/theme';
 
@@ -33,6 +34,7 @@ const codeStyle = {
 // bestätigt ihn nach der Anmeldung, danach erhält die App die Sitzung.
 export function DeviceLogin({ url, onConnected }: { url: string; onConnected?: (connection: Connection) => void }) {
   const c = usePalette();
+  const { t } = useSettings();
   const { adopt } = useConnection();
   const [phase, setPhase] = useState<'idle' | 'waiting' | 'done'>('idle');
   const [info, setInfo] = useState<DeviceInfo | null>(null);
@@ -58,10 +60,10 @@ export function DeviceLogin({ url, onConnected }: { url: string; onConnected?: (
     try {
       const address = normalizeUrl(url);
       const result = await createApi({ url: address }).deviceStart('Smemo mobil');
-      if (result.multi_user === false) { setError('Dieser Server benötigt keine Anmeldung.'); return; }
+      if (result.multi_user === false) { setError(t('device.errNoLogin')); return; }
       const userCode = String(result.user_code || '');
       const verification = String(result.verification_uri_complete || result.verification_uri || '');
-      if (!result.device_code || !userCode || !verification) { setError('Der Server hat keinen gültigen Geräte-Code geliefert.'); return; }
+      if (!result.device_code || !userCode || !verification) { setError(t('device.errNoCode')); return; }
       setRemaining(OPEN_DELAY_SECONDS);
       setInfo({
         address, deviceCode: String(result.device_code), userCode, verification,
@@ -100,13 +102,13 @@ export function DeviceLogin({ url, onConnected }: { url: string; onConnected?: (
     }
     async function poll() {
       if (stopped) return;
-      if (Date.now() > deadline) { abort('Der Code ist abgelaufen – bitte neu starten.'); return; }
+      if (Date.now() > deadline) { abort(t('device.errExpired')); return; }
       try {
         const result = await createApi({ url: current.address }).devicePoll(current.deviceCode);
         if (stopped) return;
         if (result.status === 'approved') {
           const token = String(result.token || '');
-          if (!token) { abort('Die Anmeldung lieferte keine Sitzung.'); return; }
+          if (!token) { abort(t('device.errNoSession')); return; }
           const next: Connection = { url: current.address, username: String(result.user?.username || ''), sessionToken: token };
           await createApi(next).verify();
           await adoptRef.current(next);
@@ -116,14 +118,15 @@ export function DeviceLogin({ url, onConnected }: { url: string; onConnected?: (
           onConnectedRef.current?.(next);
           return;
         }
-        if (result.status === 'denied') { abort('Im Browser abgelehnt – bitte erneut versuchen.'); return; }
-        if (result.status === 'expired') { abort('Der Code ist abgelaufen – bitte neu starten.'); return; }
+        if (result.status === 'denied') { abort(t('device.errDenied')); return; }
+        if (result.status === 'expired') { abort(t('device.errExpired')); return; }
         const wait = result.status === 'slow_down' ? Math.max(1, result.interval || current.interval) : current.interval;
         timer = setTimeout(poll, wait * 1000);
       } catch (e) { if (!stopped) abort(errorMessage(e)); }
     }
     timer = setTimeout(poll, current.interval * 1000);
     return () => { stopped = true; if (timer) clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, info]);
 
   function openBrowser() {
@@ -134,28 +137,28 @@ export function DeviceLogin({ url, onConnected }: { url: string; onConnected?: (
     backgroundColor: phase === 'done' ? c.successTint : c.surface, borderWidth: 1, borderColor: c.line }}>
     <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
       <Icon name="person" color={c.accent} />
-      <Text style={[type.heading, { color: c.text, flex: 1 }]}>Passwortlos anmelden</Text>
+      <Text style={[type.heading, { color: c.text, flex: 1 }]}>{t('device.title')}</Text>
     </View>
 
     {phase === 'idle' && <>
-      <Text style={[type.subhead, { color: c.muted }]}>Für Konten ohne Passwort (Passkey): Code hier holen, im Browser bestätigen. Die App erhält die Sitzung danach automatisch.</Text>
-      <Button title="Geräte-Code holen" icon="person" onPress={start} busy={busy} testID="device-login-start" />
+      <Text style={[type.subhead, { color: c.muted }]}>{t('device.intro')}</Text>
+      <Button title={t('device.getCode')} icon="person" onPress={start} busy={busy} testID="device-login-start" />
     </>}
 
     {phase === 'waiting' && info && <>
-      <Text style={[type.subhead, { color: c.muted }]}>Diesen Code im Browser bestätigen (anmelden mit Passkey oder Passwort):</Text>
-      <Text selectable accessibilityLabel={'Geräte-Code ' + info.userCode} style={[type.display, codeStyle, { color: c.text }]}>{info.userCode}</Text>
-      <Text style={[type.caption, { color: c.muted }]}>{remaining > 0 ? `Browser öffnet in ${remaining}s – Code jetzt notieren.` : 'Browser wird geöffnet …'}</Text>
+      <Text style={[type.subhead, { color: c.muted }]}>{t('device.confirmInstructions')}</Text>
+      <Text selectable accessibilityLabel={t('device.codeLabel', { code: info.userCode })} style={[type.display, codeStyle, { color: c.text }]}>{info.userCode}</Text>
+      <Text style={[type.caption, { color: c.muted }]}>{remaining > 0 ? t('device.browserIn', { seconds: remaining }) : t('device.browserOpening')}</Text>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
-        <Button title="Browser öffnen" icon="share" onPress={openBrowser} style={{ flex: 1 }} testID="device-login-open" />
-        <Button title="Abbrechen" variant="ghost" onPress={reset} testID="device-login-cancel" />
+        <Button title={t('device.openBrowser')} icon="share" onPress={openBrowser} style={{ flex: 1 }} testID="device-login-open" />
+        <Button title={t('common.cancel')} variant="ghost" onPress={reset} testID="device-login-cancel" />
       </View>
       <Text numberOfLines={2} style={[type.caption, { color: c.muted }]}>{info.verification}</Text>
     </>}
 
     {phase === 'done' && <>
-      <Text style={[type.subhead, { color: c.text }]}>Angemeldet{connected?.username ? ` als ${connected.username}` : ''}. Die Sitzung ist gespeichert.</Text>
-      <Button title="Zu deinen Gesprächen" icon="arrow" onPress={() => router.navigate('/(tabs)/(home)')} testID="device-login-done" />
+      <Text style={[type.subhead, { color: c.text }]}>{t('device.signedIn', { as: connected?.username ? t('device.signedInAs', { name: connected.username }) : '' })}</Text>
+      <Button title={t('server.toConversations')} icon="arrow" onPress={() => router.navigate('/(tabs)/(home)')} testID="device-login-done" />
     </>}
 
     <ErrorNotice message={error} />

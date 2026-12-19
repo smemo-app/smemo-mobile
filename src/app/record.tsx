@@ -11,6 +11,7 @@ import { Button, ErrorNotice, Input, Loading, Screen } from '@/components/ui';
 import { DraftPlayer } from '@/components/draft-player';
 import { Icon } from '@/components/icon';
 import { useApi, useConnection } from '@/lib/connection';
+import { useSettings } from '@/lib/settings';
 import { errorMessage, timestamp, type AudioFile, type RecordingPause } from '@/lib/types';
 import { uploadPercent } from '@/lib/upload-progress';
 import { useRecordingCheck } from '@/lib/recording-check-preferences';
@@ -22,7 +23,6 @@ type Draft = AudioFile & { title: string; language: string; speakers?: number; s
 type NativeFinish = { url: string | null; hasError: boolean; error: string | null };
 // UploadStart accepts 0 (automatic) through 20.
 const speakerCounts = Array.from({ length: 21 }, (_, count) => count);
-const languages = [{ value: '', label: 'Automatisch erkennen' }, { value: 'de', label: 'Deutsch' }, { value: 'gsw', label: 'Schweizerdeutsch' }, { value: 'en', label: 'Englisch' }];
 const draftFile = () => new File(Paths.document, 'smemo-draft.json');
 const uploadStateFile = () => new File(Paths.document, 'smemo-upload.json');
 async function matchingUpload(draft: Draft, size: number) {
@@ -50,6 +50,7 @@ export default function RecordScreen() {
   const reduced = useReducedMotion();
   const api = useApi();
   const { configured } = useConnection();
+  const { t } = useSettings();
   const checkPreferences = useRecordingCheck();
   const [title, setTitle] = useState('');
   const [language, setLanguage] = useState('');
@@ -89,7 +90,7 @@ export default function RecordScreen() {
     saveDraft(next); setDraftSaved(true);
   }, []);
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, directory: 'document', isMeteringEnabled: true }, status => {
-    if (status.hasError) setError(status.error || 'Die Aufnahme wurde unterbrochen.');
+    if (status.hasError) setError(status.error || t('record.errInterrupted'));
     if (status.isFinished) {
       if (stopCompletion.current) { stopCompletion.current(status); return; }
       if (!sessionActive.current) return;
@@ -98,7 +99,7 @@ export default function RecordScreen() {
       finalizePause();
       if (status.url && !status.hasError) {
         try { preserve(status.url); } catch (e) { setError(errorMessage(e)); }
-      } else setError(status.error || 'Die Aufnahme wurde vom System beendet. Eine gesicherte Audiodatei ist nicht verfügbar.');
+      } else setError(status.error || t('record.errSystemEnded'));
       void setAudioModeAsync({ allowsRecording: false }).catch(e => setError(previous => previous || errorMessage(e)));
     }
   });
@@ -114,10 +115,10 @@ export default function RecordScreen() {
   }, [recorder, state.isRecording]);
   usePreventRemove(capturing || busy, () => {
     if (upload !== null) {
-      Alert.alert('Upload läuft', 'Bitte warte, bis der Upload abgeschlossen ist.');
+      Alert.alert(t('record.uploadRunningTitle'), t('record.uploadRunningMessage'));
       return;
     }
-    Alert.alert('Deine Aufnahme läuft', 'Stoppe zuerst die Aufnahme oder warte, bis der laufende Vorgang abgeschlossen ist.');
+    Alert.alert(t('record.recordingRunningTitle'), t('record.recordingRunningMessage'));
   });
   useEffect(() => {
     let active = true;
@@ -136,11 +137,11 @@ export default function RecordScreen() {
             setPauses(saved.recordingPauses || []); setDraftSaved(true);
           }
         }
-      } catch { if (active) setError('Der Aufnahme-Entwurf konnte nicht geladen werden.'); }
+      } catch { if (active) setError(t('record.draftLoadFailed')); }
       finally { if (active) setDraftReady(true); }
     })();
     return () => { active = false; };
-  }, []);
+  }, [t]);
   function updateSpeakers(speakers: number) {
     if (!draft || operating.current || draft.speakersLocked || !speakerCounts.includes(speakers)) return;
     const next = { ...draft, speakers };
@@ -174,18 +175,18 @@ export default function RecordScreen() {
       // Android can resolve stop() after a native failure. Its completion event
       // is authoritative; an old recorder.uri must never count as success.
       const result = await Promise.race([finished, new Promise<NativeFinish>(resolve => {
-        timeout = setTimeout(() => resolve({ url: null, hasError: true, error: 'Der Abschluss der Audiodatei wurde nicht bestätigt.' }), 5000);
+        timeout = setTimeout(() => resolve({ url: null, hasError: true, error: t('record.errNoCompletion') }), 5000);
       })]);
       sessionActive.current = false; setCapturing(false); setPaused(false);
       finalizePause();
-      if (result.hasError || !result.url) throw new Error(result.error || 'Die Aufnahme wurde beendet, aber es ist keine Audiodatei verfügbar.');
+      if (result.hasError || !result.url) throw new Error(result.error || t('record.errNoFile'));
       preserve(result.url);
-      if (reason === 'check') setNotice('Aufnahme automatisch beendet. Dein Entwurf ist auf diesem Gerät gespeichert.');
+      if (reason === 'check') setNotice(t('record.autoStopped'));
       if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
       if (recorder.getStatus().canRecord && (recorder.isRecording || openPause.current)) check.current = previousCheck;
       else { sessionActive.current = false; setCapturing(false); setPaused(false); }
-      setError('Aufnahme prüfen: ' + errorMessage(e));
+      setError(t('record.checkFailed', { message: errorMessage(e) }));
     }
     finally {
       if (timeout) clearTimeout(timeout);
@@ -196,7 +197,7 @@ export default function RecordScreen() {
       }
       operating.current = false; setBusy(false);
     }
-  }, [recorder, preserve, finalizePause]);
+  }, [recorder, preserve, finalizePause, t]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', next => {
       if (next !== 'active' && sessionActive.current) void stop();
@@ -225,9 +226,9 @@ export default function RecordScreen() {
     if (countdown === null) { announced.current.clear(); return; }
     if ((countdown === 30 || countdown === 10) && !announced.current.has(countdown)) {
       announced.current.add(countdown);
-      AccessibilityInfo.announceForAccessibility('Ohne Bestätigung stoppt die Aufnahme in ' + countdown + ' Sekunden.');
+      AccessibilityInfo.announceForAccessibility(t('record.checkAnnounce', { count: countdown }));
     }
-  }, [countdown]);
+  }, [countdown, t]);
 
   function confirmPresence() {
     if (operating.current || !check.current) return;
@@ -239,7 +240,7 @@ export default function RecordScreen() {
   function pauseRecording() {
     if (operating.current || !sessionActive.current || openPause.current) return;
     if (check.current && recordingCheckStatus(check.current, performance.now()).phase === 'expired') { void stop('check'); return; }
-    if (completedPauses.current.length >= 1000) { setError('Das Aufnahmeprotokoll ist voll. Bitte beende diese Aufnahme und starte eine neue.'); return; }
+    if (completedPauses.current.length >= 1000) { setError(t('record.logFull')); return; }
     try {
       const position = recorder.getStatus().durationMillis;
       recorder.pause();
@@ -265,10 +266,10 @@ export default function RecordScreen() {
     operating.current = true; setBusy(true); setError('');
     try {
       const permission = await AudioModule.requestRecordingPermissionsAsync();
-      if (!permission.granted) throw new Error('Bitte erlaube den Mikrofonzugriff in den Geräteeinstellungen und versuche es erneut.');
+      if (!permission.granted) throw new Error(t('record.needMic'));
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
-      if (AppState.currentState !== 'active') throw new Error('Öffne Smemo im Vordergrund, um die Aufnahme zu starten.');
+      if (AppState.currentState !== 'active') throw new Error(t('record.needForeground'));
       setLevels(emptyLevels());
       completedPauses.current = []; openPause.current = null; setPauses([]); setNotice('');
       recorder.record();
@@ -290,7 +291,7 @@ export default function RecordScreen() {
     try {
       const source = new File(draft.uri);
       const size = source.size;
-      if (!size) throw new Error('Die Audiodatei ist leer oder nicht lesbar.');
+      if (!size) throw new Error(t('record.errEmptyFile'));
       const stateFile = uploadStateFile();
       let uploadId = '';
       let offset = 0;
@@ -320,7 +321,7 @@ export default function RecordScreen() {
         handle.offset = offset;
         while (offset < size) {
           const bytes = await handle.readBytes(Math.min(CHUNK, size - offset));
-          if (!bytes.length) throw new Error('Die Audiodatei konnte nicht vollständig gelesen werden.');
+          if (!bytes.length) throw new Error(t('record.errReadFile'));
           const { received } = await api.uploadChunk(uploadId, offset, bytes);
           setUpload(uploadPercent(received, size, offset + bytes.length));
           offset = received;
@@ -351,9 +352,9 @@ export default function RecordScreen() {
     finally { operating.current = false; setBusy(false); }
   }
   function discard() {
-    Alert.alert('Aufnahme verwerfen?', 'Dieser lokale Entwurf wird gelöscht. Hochgeladene Gespräche bleiben erhalten.', [
-      { text: 'Behalten', style: 'cancel' },
-      { text: 'Verwerfen', style: 'destructive', onPress: () => {
+    Alert.alert(t('record.discardTitle'), t('record.discardMessage'), [
+      { text: t('record.discardKeep'), style: 'cancel' },
+      { text: t('record.discardConfirm'), style: 'destructive', onPress: () => {
         try {
           if (draft && new File(draft.uri).exists) new File(draft.uri).delete();
           if (draftFile().exists) draftFile().delete();
@@ -363,18 +364,25 @@ export default function RecordScreen() {
       } },
     ]);
   }
-  if (process.env.EXPO_OS === 'web') return <Screen><Text style={[type.title, { color: c.text }]}>Nimm dein Smartphone zur Hand.</Text><Text style={[type.body, { color: c.muted }]}>Aufnahme und Audio-Import sind in der iOS- und Android-App verfügbar.</Text></Screen>;
+  if (process.env.EXPO_OS === 'web') return <Screen><Text style={[type.title, { color: c.text }]}>{t('record.webOnlyTitle')}</Text><Text style={[type.body, { color: c.muted }]}>{t('record.webOnlyBody')}</Text></Screen>;
+  const languageOptions = [
+    { value: '', label: t('record.langAuto') },
+    { value: 'de', label: t('record.langDe') },
+    { value: 'gsw', label: t('record.langGsw') },
+    { value: 'en', label: t('record.langEn') },
+  ];
+  const checkFrequency = checkPreferences.intervalMinutes === 1 ? t('record.checkEvery') : t('record.checkEveryN', { count: checkPreferences.intervalMinutes });
   return <><Screen accessibilityElementsHidden={countdown !== null} importantForAccessibility={countdown !== null ? 'no-hide-descendants' : 'auto'}>
-    {!draftReady ? <Loading label="Aufnahme wird vorbereitet …" /> : draft ? <View style={{ gap: space.md }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}><Icon name={draftSaved ? 'check' : 'alert'} color={draftSaved ? c.success : c.danger} /><Text style={[type.subhead, { color: draftSaved ? c.success : c.danger, flex: 1 }]}>{draftSaved ? 'Entwurf auf deinem Gerät gesichert' : 'Entwurf noch nicht dauerhaft gesichert'}</Text></View>
+    {!draftReady ? <Loading label={t('record.preparing')} /> : draft ? <View style={{ gap: space.md }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}><Icon name={draftSaved ? 'check' : 'alert'} color={draftSaved ? c.success : c.danger} /><Text style={[type.subhead, { color: draftSaved ? c.success : c.danger, flex: 1 }]}>{draftSaved ? t('record.draftSaved') : t('record.draftUnsaved')}</Text></View>
       <DraftPlayer uri={draft.uri} onError={e => setError(errorMessage(e))} />
       <Text numberOfLines={2} style={[type.caption, { color: c.muted }]}>{draft.name}</Text>
     </View> : <View style={{ paddingHorizontal: space.md, paddingVertical: space.lg, alignItems: 'center', backgroundColor: c.hero, borderRadius: radius.hero, borderCurve: 'continuous', gap: space.sm }}>
       <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
         <View style={{ width: space.xs, height: space.xs, borderRadius: radius.pill, backgroundColor: capturing && !paused ? c.heroAccent : c.heroMuted }} />
-        <Text testID="record-state" style={[type.subhead, { color: c.onHero, textAlign: 'center', flexShrink: 1 }]}>{paused ? 'Aufnahme pausiert' : capturing ? 'Aufnahme läuft' : 'Bereit für deine Aufnahme'}</Text>
+        <Text testID="record-state" style={[type.subhead, { color: c.onHero, textAlign: 'center', flexShrink: 1 }]}>{paused ? t('record.paused') : capturing ? t('record.running') : t('record.ready')}</Text>
       </View>
-      <Text accessibilityLabel={'Aufnahmedauer ' + timestamp(state.durationMillis)} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4}
+      <Text accessibilityLabel={t('record.durationLabel', { time: timestamp(state.durationMillis) })} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4}
         style={[type.timer, { color: c.onHero, maxWidth: '100%' }]}>{timestamp(state.durationMillis)}</Text>
       {/* Reduced motion keeps the signal visible as a fixed meter without scrolling history. */}
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: 'row', width: '100%', maxWidth: levels.length * space.xs,
@@ -387,7 +395,7 @@ export default function RecordScreen() {
             borderRadius: radius.pill, backgroundColor: lit ? c.heroAccent : c.heroMuted, opacity: lit ? 1 : 0.35 }} />;
         })}
       </View>
-      <Pressable testID="record-toggle" accessibilityRole="button" accessibilityLabel={capturing ? 'Aufnahme stoppen und sichern' : 'Mikrofonaufnahme starten'}
+      <Pressable testID="record-toggle" accessibilityRole="button" accessibilityLabel={capturing ? t('record.stopLabel') : t('record.startLabel')}
         accessibilityState={{ disabled: busy || !checkPreferences.ready, busy }} disabled={busy || !checkPreferences.ready} onPress={capturing ? () => { void stop(); } : start}
         style={{ alignItems: 'center', gap: space.xs, maxWidth: '100%' }}>
         {({ pressed }) => <>
@@ -396,7 +404,7 @@ export default function RecordScreen() {
             transform: [{ scale: pressed && !reduced ? 0.97 : 1 }], transitionProperty: ['opacity', 'transform'], transitionDuration: reduced ? 0 : motion.press, transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1) }}>
             <Icon name={capturing ? 'stop' : 'mic'} size={size.largeIcon} color={c.hero} />
           </Animated.View>
-          <Text style={[type.headline, { color: c.onHero, textAlign: 'center' }]}>{capturing ? 'Stoppen und sichern' : 'Aufnahme starten'}</Text>
+          <Text style={[type.headline, { color: c.onHero, textAlign: 'center' }]}>{capturing ? t('record.stopAndSave') : t('record.start')}</Text>
         </>}
       </Pressable>
       {capturing && <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }}
@@ -404,65 +412,65 @@ export default function RecordScreen() {
         style={({ pressed }) => ({ minHeight: size.touch, alignSelf: 'stretch', borderRadius: radius.lg, borderWidth: 1, borderColor: c.heroMuted,
           padding: space.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, opacity: busy ? 0.5 : pressed ? 0.7 : 1 })}>
         <Icon name={paused ? 'play' : 'pause'} color={c.onHero} />
-        <Text style={[type.headline, { color: c.onHero, flexShrink: 1, textAlign: 'center' }]}>{paused ? 'Fortsetzen' : 'Pause'}</Text>
+        <Text style={[type.headline, { color: c.onHero, flexShrink: 1, textAlign: 'center' }]}>{paused ? t('record.resume') : t('record.pause')}</Text>
       </Pressable>}
-      {paused && <Text testID="record-pause-duration" style={[type.subhead, { color: c.heroMuted, textAlign: 'center', fontVariant: ['tabular-nums'] }]}>Pause · {timestamp(pauseAge)} · wird protokolliert</Text>}
+      {paused && <Text testID="record-pause-duration" style={[type.subhead, { color: c.heroMuted, textAlign: 'center', fontVariant: ['tabular-nums'] }]}>{t('record.pauseLive', { time: timestamp(pauseAge) })}</Text>}
     </View>}
-    {!draft && !capturing && <Button title="Audiodatei importieren" icon="upload" variant="secondary" disabled={busy || !draftReady} onPress={pickAudio} testID="import-audio" />}
+    {!draft && !capturing && <Button title={t('record.importAudio')} icon="upload" variant="secondary" disabled={busy || !draftReady} onPress={pickAudio} testID="import-audio" />}
     {!!notice && <Text accessibilityLiveRegion="polite" testID="record-notice" style={[type.subhead, { color: c.text }]}>{notice}</Text>}
     <ErrorNotice message={error} onRetry={draft && !draftSaved ? () => {
       try { saveDraft(draft); setDraftSaved(true); setError(''); } catch (e) { setError(errorMessage(e)); }
     } : undefined} />
     {!draft && <View style={{ gap: space.xs }}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.xs }}><Icon name="info" size={size.smallIcon} color={c.muted} /><Text style={[type.caption, { color: c.muted, flex: 1 }]}>{!capturing && 'Informiere alle Teilnehmenden vor der Aufnahme. '}Beim Verlassen der App stoppt die Aufnahme und wird als Entwurf auf deinem Gerät gesichert.</Text></View>
-      <Text style={[type.subhead, { color: c.muted }]}>{paused ? 'Der Aufnahme-Check ruht. Beim Fortsetzen beginnt das Intervall neu.' : 'Aufnahme-Check: ' + (checkPreferences.intervalMinutes === 1 ? 'jede Minute' : 'alle ' + checkPreferences.intervalMinutes + ' Minuten') + '. Ohne Bestätigung stoppt die Aufnahme nach weiteren 60 Sekunden.'}</Text>
-      {checkPreferences.readError && <ErrorNotice message={'Dein Intervall konnte nicht geladen werden. Für diese Aufnahme gelten ' + checkPreferences.intervalMinutes + ' Minuten.'} />}
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.xs }}><Icon name="info" size={size.smallIcon} color={c.muted} /><Text style={[type.caption, { color: c.muted, flex: 1 }]}>{!capturing && t('record.beforeInfo')}{t('record.leaveStops')}</Text></View>
+      <Text style={[type.subhead, { color: c.muted }]}>{paused ? t('record.checkPaused') : t('record.checkActive', { frequency: checkFrequency })}</Text>
+      {checkPreferences.readError && <ErrorNotice message={t('record.intervalLoadFailed', { count: checkPreferences.intervalMinutes })} />}
     </View>}
     {(draft?.recordingPauses?.length || pauses.length) > 0 && <View style={{ gap: space.xs }}>
-      <Text style={[type.headline, { color: c.text }]}>Aufnahmeprotokoll · {(draft?.recordingPauses || pauses).length} Pause(n)</Text>
+      <Text style={[type.headline, { color: c.text }]}>{t('record.pauseLogTitle', { count: (draft?.recordingPauses || pauses).length })}</Text>
       {(draft?.recordingPauses || pauses).map((entry, index) => <Text key={index} style={[type.caption, { color: c.muted }]}>
-        Pause {index + 1} bei {timestamp(entry.audio_position_ms)} · {timestamp(entry.duration_ms)} · {new Date(entry.started_at).toLocaleTimeString('de-CH')}–{new Date(entry.ended_at).toLocaleTimeString('de-CH')}
+        {t('record.pauseLine', { index: index + 1, position: timestamp(entry.audio_position_ms), duration: timestamp(entry.duration_ms), start: new Date(entry.started_at).toLocaleTimeString('de-CH'), end: new Date(entry.ended_at).toLocaleTimeString('de-CH') })}
       </Text>)}
     </View>}
     {!capturing && <View style={{ gap: space.lg }}>
-      <Input label="Gesprächstitel (optional)" value={title} onChangeText={updateTitle} placeholder="Zum Beispiel: Unser nächster Schritt" maxLength={200} editable={!busy && !capturing} testID="record-title" />
-      <View style={{ gap: space.xxs }}><Text style={[type.subhead, { color: c.muted }]}>Sprache</Text><Host matchContents seedColor={c.accent}><Picker selectedValue={language} onValueChange={updateLanguage} enabled={!busy && !capturing} accessibilityLabel="Sprache der Aufnahme" testID="record-language">
-        {languages.map(item => <Picker.Item key={item.value} value={item.value} label={item.label} />)}
+      <Input label={t('record.titleLabel')} value={title} onChangeText={updateTitle} placeholder={t('record.titlePlaceholder')} maxLength={200} editable={!busy && !capturing} testID="record-title" />
+      <View style={{ gap: space.xxs }}><Text style={[type.subhead, { color: c.muted }]}>{t('record.language')}</Text><Host matchContents seedColor={c.accent}><Picker selectedValue={language} onValueChange={updateLanguage} enabled={!busy && !capturing} accessibilityLabel={t('record.languageLabel')} testID="record-language">
+        {languageOptions.map(item => <Picker.Item key={item.value} value={item.value} label={item.label} />)}
       </Picker></Host></View>
       {draft && <View style={{ gap: space.xxs }}>
-        <Text style={[type.subhead, { color: c.muted }]}>Anzahl der Stimmen</Text>
+        <Text style={[type.subhead, { color: c.muted }]}>{t('record.speakers')}</Text>
         <Host matchContents seedColor={c.accent}>
           <Picker selectedValue={draft.speakers ?? 0} onValueChange={updateSpeakers} enabled={!busy && !draft.speakersLocked}
-            accessibilityLabel="Anzahl der Stimmen" testID="record-speakers">
-            {speakerCounts.map(count => <Picker.Item key={count} value={count} label={count ? String(count) : 'Automatisch'} />)}
+            accessibilityLabel={t('record.speakersLabel')} testID="record-speakers">
+            {speakerCounts.map(count => <Picker.Item key={count} value={count} label={count ? String(count) : t('record.auto')} />)}
           </Picker>
         </Host>
       </View>}
     </View>}
     {draft && <>
-      {!configured && <Button title="Server verbinden" icon="server" onPress={() => router.push('/settings')} />}
+      {!configured && <Button title={t('record.connectServer')} icon="server" onPress={() => router.push('/settings/server')} />}
       <View style={{ gap: space.xs }}>
-        <Button title={upload === null ? 'Hochladen & transkribieren' : upload === 'preparing' ? 'Upload vorbereiten …' : upload === 100 ? 'Upload abschliessen …' : 'Hochladen · ' + upload + ' %'}
+        <Button title={upload === null ? t('record.upload') : upload === 'preparing' ? t('record.uploadPreparing') : upload === 100 ? t('record.uploadFinishing') : t('record.uploadProgress', { percent: upload })}
           icon="upload" busy={busy} disabled={!configured} onPress={uploadRecording} testID="upload-recording" />
-        {typeof upload === 'number' && <View accessible accessibilityRole="progressbar" accessibilityLabel="Audio hochladen" accessibilityValue={{ min: 0, max: 100, now: upload }}
+        {typeof upload === 'number' && <View accessible accessibilityRole="progressbar" accessibilityLabel={t('record.uploadLabel')} accessibilityValue={{ min: 0, max: 100, now: upload }}
           testID="upload-progress" style={{ height: space.xs, borderRadius: radius.pill, backgroundColor: c.inset, overflow: 'hidden' }}>
           <Animated.View style={{ width: `${upload}%`, height: '100%', backgroundColor: c.accent, borderRadius: radius.pill,
             transitionProperty: 'width', transitionDuration: reduced ? 0 : motion.feedback }} />
         </View>}
       </View>
-      <Text style={[type.caption, { color: c.muted }]}>Bei einem Verbindungsfehler bleibt dein Entwurf hier. Du kannst es jederzeit erneut versuchen.</Text>
-      <Button title="Entwurf verwerfen" variant="ghost" icon="trash" disabled={busy} onPress={discard} testID="discard-recording" />
+      <Text style={[type.caption, { color: c.muted }]}>{t('record.uploadHint')}</Text>
+      <Button title={t('record.discard')} variant="ghost" icon="trash" disabled={busy} onPress={discard} testID="discard-recording" />
     </>}
   </Screen>
     <Modal visible={countdown !== null && capturing} transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={() => {}}
       onShow={() => { if (checkHeading.current) AccessibilityInfo.sendAccessibilityEvent(checkHeading.current, 'focus'); }}>
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: space.lg, backgroundColor: '#00000088' }}>
         <ScrollView accessibilityViewIsModal style={{ maxWidth: 440, width: '100%', flexGrow: 0, borderRadius: radius.xl, backgroundColor: c.surface }} contentContainerStyle={{ padding: space.lg, gap: space.md }}>
-          <Text ref={checkHeading} accessible accessibilityRole="header" accessibilityLabel="Noch dabei? Die Aufnahme läuft weiter. Bestätige, um weiter aufzunehmen." style={[type.title, { color: c.text }]}>Noch dabei?</Text>
-          <Text style={[type.body, { color: c.text }]}>Deine Aufnahme läuft weiter. Ohne Antwort stoppt sie automatisch und wird als Entwurf auf diesem Gerät gesichert.</Text>
-          <Text testID="record-check-countdown" style={[type.heading, { color: c.accent }]}>{countdown ? 'Noch ' + countdown + ' Sekunden' : 'Aufnahme wird beendet …'}</Text>
-          <Button title="Weiter aufnehmen" icon="check" testID="record-check-confirm" disabled={busy || countdown === 0} onPress={confirmPresence} />
-          <Button title="Aufnahme beenden" icon="stop" variant="secondary" testID="record-check-stop" busy={busy} onPress={() => { void stop(); }} />
+          <Text ref={checkHeading} accessible accessibilityRole="header" accessibilityLabel={t('record.checkHeadingLabel')} style={[type.title, { color: c.text }]}>{t('record.checkTitle')}</Text>
+          <Text style={[type.body, { color: c.text }]}>{t('record.checkBody')}</Text>
+          <Text testID="record-check-countdown" style={[type.heading, { color: c.accent }]}>{countdown ? t('record.checkCountdown', { count: countdown }) : t('record.checkEnding')}</Text>
+          <Button title={t('record.continue')} icon="check" testID="record-check-confirm" disabled={busy || countdown === 0} onPress={confirmPresence} />
+          <Button title={t('record.endRecording')} icon="stop" variant="secondary" testID="record-check-stop" busy={busy} onPress={() => { void stop(); }} />
         </ScrollView>
       </View>
     </Modal>

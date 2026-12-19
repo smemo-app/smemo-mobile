@@ -1,9 +1,10 @@
 import { ChatTagEditor } from '@/components/chat-tag-editor';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { FlatList, Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View, FlatList } from 'react-native';
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { AnswerSources, renderCitationText } from '@/components/answer-sources';
+import { ContextTree } from '@/components/context-tree';
 import { groupSources } from '@/lib/chat-citations';
 import { AnalysisContent } from '@/components/analysis-content';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -12,7 +13,8 @@ import { retainSources } from '@/lib/transcript-position';
 import { Button, Chip, FavoriteButton, EmptyState, ErrorNotice, IconButton, Loading } from '@/components/ui';
 import { Icon } from '@/components/icon';
 import { useApi, useConnection } from '@/lib/connection';
-import { errorMessage, type AudioFile, type Chat, type ChatAttachment, type ChatMessage, type ChatStreamEvent, type ModelInfo, type ProviderModels, type RagSource } from '@/lib/types';
+import { useSettings } from '@/lib/settings';
+import { errorMessage, type AudioFile, type Chat, type ChatAttachment, type ChatMessage, type ChatStreamEvent, type Folder, type ModelInfo, type ProviderModels, type RagSource } from '@/lib/types';
 import { radius, size, space, type, usePalette } from '@/theme';
 
 type Pending = { id: string; filename: string };
@@ -21,6 +23,7 @@ export default function ChatDetailScreen() {
   const c = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const api = useApi();
+  const { t } = useSettings();
   const { configured } = useConnection();
   const listRef = useRef<FlatList<ChatMessage>>(null);
 
@@ -37,6 +40,7 @@ export default function ChatDetailScreen() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [capabilityLabels, setCapabilityLabels] = useState<Record<string, string>>({});
   const [skills, setSkills] = useState<{ key: string; title: string; description: string }[]>([]);
+  const [folders, setFolders] = useState<Folder[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
@@ -65,6 +69,8 @@ export default function ChatDetailScreen() {
       finally { if (active) setLoading(false); }
     }
     void load();
+    // Ordner (für den Kontext-Baum) sind optional – ältere Server liefern keine.
+    api.folders().then(data => { if (active) setFolders(data.folders); }).catch(() => { /* optional */ });
     return () => { active = false; };
   }, [api, configured, id]));
 
@@ -218,9 +224,9 @@ export default function ChatDetailScreen() {
   }
 
   if (!configured) {
-    return <View style={{ flex: 1, padding: space.xl, backgroundColor: c.bg }}><EmptyState title="Server verbinden" message="Verbinde die App mit deinem Smemo-Server." icon="server" /></View>;
+    return <View style={{ flex: 1, padding: space.xl, backgroundColor: c.bg }}><EmptyState title={t('chat.connecting')} message={t('chat.connectingMessage')} icon="server" /></View>;
   }
-  if (loading) return <Loading label="Chat wird geladen …" />;
+  if (loading) return <Loading label={t('chat.loading')} />;
 
   const capabilities = selected ? selected.capabilities.map(key => capabilityLabels[key] || key).join(', ') : '';
   const contextCount = chat?.context_session_ids.length ?? 0;
@@ -232,46 +238,39 @@ export default function ChatDetailScreen() {
   };
 
   return <>
-    <Stack.Screen options={{ title: chat?.title || 'Chat' }} />
+    <Stack.Screen options={{ title: chat?.title || t('tabs.chat') }} />
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }}
       behavior={process.env.EXPO_OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={headerHeight}>
       {chat && <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, gap: space.xs }}>
-        <Pressable accessibilityRole="button" testID="chat-options" accessibilityLabel="Chatoptionen" accessibilityState={{ expanded: optionsOpen }}
+        <Pressable accessibilityRole="button" testID="chat-options" accessibilityLabel={t('chat.options')} accessibilityState={{ expanded: optionsOpen }}
           onPress={() => { Keyboard.dismiss(); setPanel(optionsOpen ? 'closed' : 'options'); }}
           style={{ flex: 1, minHeight: size.touch, flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
           <Icon name="settings" size={size.smallIcon} color={c.accent} />
-          <Text numberOfLines={1} style={[type.subhead, { color: c.text, flexShrink: 1 }]}>{chat.model || 'Chatoptionen'}</Text>
-          {contextCount > 0 && <Text style={[type.caption, { color: c.accent }]}>Kontext · {contextCount}</Text>}
-          {skillCount > 0 && <Text style={[type.caption, { color: c.muted }]}>Skills · {skillCount}</Text>}
+          <Text numberOfLines={1} style={[type.subhead, { color: c.text, flexShrink: 1 }]}>{chat.model || t('chat.options')}</Text>
+          {contextCount > 0 && <Text style={[type.caption, { color: c.accent }]}>{t('chat.contextCount', { count: contextCount })}</Text>}
+          {skillCount > 0 && <Text style={[type.caption, { color: c.muted }]}>{t('chat.skillsCount', { count: skillCount })}</Text>}
           <Icon name={optionsOpen ? 'chevronUp' : 'chevronDown'} size={size.smallIcon} color={c.muted} />
         </Pressable>
         <FavoriteButton testID="chat-fav" favorite={chat.favorite} disabled={locked} onPress={() => void updateChat({ favorite: !chat.favorite })} />
       </View>}
-      {optionsOpen && chat && <View style={{ maxHeight: '55%', backgroundColor: c.surface }}>
+      {optionsOpen && chat && <View style={{ maxHeight: '65%', backgroundColor: c.surface }}>
         {pickerOpen ? <>
           <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md }}>
-            <Text style={[type.headline, { flex: 1, color: c.text }]}>Kontext · {contextCount}</Text>
-            <Chip label="Fertig" accessibilityLabel="Auswahl schließen" onPress={() => setPanel(panel === 'options-context' ? 'options' : 'closed')} />
+            <Text style={[type.headline, { flex: 1, color: c.text }]}>{t('chat.context')} · {contextCount}</Text>
+            <Chip label={t('chat.finish')} accessibilityLabel={t('chat.finishLabel')} onPress={() => setPanel(panel === 'options-context' ? 'options' : 'closed')} />
           </View>
-          <FlatList data={ragSources ?? []} keyExtractor={item => item.id} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.sm }}
-            ListHeaderComponent={ragSources && !retrieval ? <Text style={[type.caption, { color: c.muted }]}>Volltext-Kontext aktiv</Text> : undefined}
-            ListEmptyComponent={ragSources ? <Text style={[type.subhead, { color: c.muted }]}>Keine Aufnahmen verfügbar.</Text> : <Loading label="Aufnahmen werden geladen …" />}
-            renderItem={({ item }) => {
-              const active = chat.context_session_ids.includes(item.id);
-              return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} testID={'context-' + item.id}
-                disabled={locked} onPress={() => toggleContextSource(item.id)}
-                style={{ minHeight: size.touch, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-                <Icon name={active ? 'check' : 'plus'} size={size.smallIcon} color={active ? c.accent : c.muted} />
-                <Text style={[type.subhead, { color: c.text, flex: 1 }]}>{item.title || item.id}{item.indexed ? '' : ' (nicht indexiert)'}</Text>
-              </Pressable>;
-            }} />
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.sm }}>
+            {ragSources && !retrieval && <Text style={[type.caption, { color: c.muted }]}>{t('chat.fulltextActive')}</Text>}
+            {ragSources ? <ContextTree folders={folders} sources={ragSources} selected={chat.context_session_ids} disabled={locked} onToggle={toggleContextSource} />
+              : <Loading label={t('common.loading')} />}
+          </ScrollView>
         </> : <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ padding: space.sm, gap: space.xs }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-            <Chip label="Kontext wählen" icon="wave" testID="chat-context-choose" disabled={locked} onPress={openPicker} />
-            {contextCount > 0 && <Chip label="Kontext löschen" icon="close" testID="chat-context-clear" disabled={locked} onPress={clearContext} />}
+            <Chip label={t('chat.chooseContext')} icon="wave" testID="chat-context-choose" disabled={locked} onPress={openPicker} />
+            {contextCount > 0 && <Chip label={t('chat.clearContext')} icon="close" testID="chat-context-clear" disabled={locked} onPress={clearContext} />}
           </View>
           {models.length > 0 && <>
-            <Text style={[type.caption, { color: c.muted }]}>Modell{capabilities ? ' · ' + capabilities : ''}</Text>
+            <Text style={[type.caption, { color: c.muted }]}>{t('chat.model')}{capabilities ? ' · ' + capabilities : ''}</Text>
             <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.xs }} testID="chat-model-picker">
               {models.map(model => <Chip key={model.provider + '/' + model.id} label={model.id} testID={'model-' + model.id}
                 selected={model.provider === chat.provider && model.id === chat.model}
@@ -280,13 +279,13 @@ export default function ChatDetailScreen() {
             </ScrollView>
           </>}
           {skills.length > 0 && <>
-            <Text style={[type.caption, { color: c.muted }]}>Skills</Text>
+            <Text style={[type.caption, { color: c.muted }]}>{t('chat.skills')}</Text>
             <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.xs }} testID="chat-skills">
               {skills.map(skill => <Chip key={skill.key} label={skill.title} selected={chat.skills.includes(skill.key)}
                 disabled={locked} testID={'skill-' + skill.key} onPress={() => toggleSkill(skill.key)} />)}
             </ScrollView>
           </>}
-          <Text style={[type.caption, { color: c.muted }]}>Tags</Text>
+          <Text style={[type.caption, { color: c.muted }]}>{t('chat.tags')}</Text>
           <ChatTagEditor tags={chat.tags || []} value={newTag} onChangeText={setNewTag} disabled={locked} onSave={saveChatTags} />
         </ScrollView>}
       </View>}
@@ -297,25 +296,25 @@ export default function ChatDetailScreen() {
         onScrollBeginDrag={() => { follow.current = false; }}
         onEndReached={() => { follow.current = true; }} onEndReachedThreshold={0.1}
         keyExtractor={item => item.id} testID="chat-messages"
-        ListEmptyComponent={!error && chat && !optionsOpen ? <EmptyState title="Was möchtest du wissen?" icon="chat"
-          message={contextCount ? (contextCount === 1 ? 'Eine Aufnahme ist ausgewählt.' : contextCount + ' Aufnahmen sind ausgewählt.') : 'Schreib eine Nachricht oder stelle eine Frage zu deinen Aufnahmen.'}>
-          <Button title={contextCount ? 'Auswahl ändern' : 'Aufnahmen wählen'} icon="wave" testID="chat-empty-context" disabled={locked} onPress={openPicker} />
+        ListEmptyComponent={!error && chat && !optionsOpen ? <EmptyState title={t('chat.emptyTitle')} icon="chat"
+          message={contextCount ? (contextCount === 1 ? t('chat.emptyOne') : t('chat.emptyMany', { count: contextCount })) : t('chat.emptyNone')}>
+          <Button title={contextCount ? t('chat.changeSelection') : t('chat.chooseRecordings')} icon="wave" testID="chat-empty-context" disabled={locked} onPress={openPicker} />
         </EmptyState> : undefined}
         renderItem={({ item }) => <MessageBubble message={item} onResize={() => { follow.current = false; }} />} />
 
       <View style={{ borderTopWidth: 0.5, borderColor: c.line, padding: space.xs, paddingBottom: Math.max(space.xs, insets.bottom), gap: space.xs, backgroundColor: c.surface }}>
         {pending.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.xs }}>
-          {pending.map(item => <Chip key={item.id} label={item.filename} icon="paperclip" removable accessibilityLabel={'Anhang ' + item.filename + ' entfernen'}
+          {pending.map(item => <Chip key={item.id} label={item.filename} icon="paperclip" removable accessibilityLabel={t('chat.removeAttachment', { name: item.filename })}
             onPress={() => setPending(list => list.filter(entry => entry.id !== item.id))} />)}
         </ScrollView>}
 
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
           <View style={{ flex: 1, backgroundColor: c.bg, borderRadius: radius.lg, borderWidth: 1, borderColor: c.line }}>
-            <TextInput value={input} onFocus={() => setPanel('closed')} onChangeText={setInput} multiline accessibilityLabel="Nachricht" testID="chat-input" placeholder="Nachricht schreiben …" placeholderTextColor={c.muted}
+            <TextInput value={input} onFocus={() => setPanel('closed')} onChangeText={setInput} multiline accessibilityLabel={t('chat.inputLabel')} testID="chat-input" placeholder={t('chat.inputPlaceholder')} placeholderTextColor={c.muted}
               style={[type.body, { color: c.text, maxHeight: 104, minHeight: size.touch, padding: space.sm }]} />
           </View>
-          {vision && <IconButton label="Bild anhängen" icon="paperclip" onPress={() => { void pickAttachment(); }} disabled={locked} testID="chat-attach" />}
-          <Pressable accessibilityRole="button" accessibilityLabel="Senden" testID="chat-send" disabled={sendDisabled} onPress={() => { void send(); }}
+          {vision && <IconButton label={t('chat.attachImage')} icon="paperclip" onPress={() => { void pickAttachment(); }} disabled={locked} testID="chat-attach" />}
+          <Pressable accessibilityRole="button" accessibilityLabel={t('chat.send')} testID="chat-send" disabled={sendDisabled} onPress={() => { void send(); }}
             style={({ pressed }) => ({ width: size.touch, height: size.touch, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent, opacity: sendDisabled ? 0.45 : pressed ? 0.8 : 1 })}>
             <Icon name="send" color={c.onAccent} />
           </Pressable>
@@ -327,6 +326,7 @@ export default function ChatDetailScreen() {
 
 function MessageBubble({ message, onResize }: { message: ChatMessage; onResize: () => void }) {
   const c = usePalette();
+  const { t } = useSettings();
   const isUser = message.role === 'user';
   const failed = message.status === 'failed';
   const streaming = message.status === 'streaming';
@@ -337,13 +337,13 @@ function MessageBubble({ message, onResize }: { message: ChatMessage; onResize: 
       {isUser
         ? <Text selectable style={[type.body, { color: c.text }]}>{message.content}</Text>
         : failed
-          ? <Text style={[type.body, { color: c.danger }]}>{message.error || 'Antwort fehlgeschlagen.'}</Text>
+          ? <Text style={[type.body, { color: c.danger }]}>{message.error || t('chat.answerFailed')}</Text>
           : streaming
             ? (message.content
               ? <Text selectable style={[type.body, { color: c.text }]}>{message.content}</Text>
-              : <Text style={[type.body, { color: c.muted, fontStyle: 'italic' }]}>Antwort wird erstellt …</Text>)
+              : <Text style={[type.body, { color: c.muted, fontStyle: 'italic' }]}>{t('chat.answerWorking')}</Text>)
             : <AnalysisContent content={message.content} renderText={sources?.links.size
-              ? text => renderCitationText(text, sources.links, c.audio) : undefined} />}
+              ? text => renderCitationText(text, sources.links, c.audio, t) : undefined} />}
     </View>
     {message.attachments.map(attachment => <AttachmentView key={attachment.id} attachment={attachment} />)}
     {sources && <AnswerSources groups={sources} onResize={onResize} />}

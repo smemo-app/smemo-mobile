@@ -1,4 +1,5 @@
 import type { ChatSource } from './types';
+import { translate, type Language } from './i18n.ts';
 
 export function splitMarkers(text: string) {
   // Keep malformed numbers, escaped brackets, and Markdown links as plain text.
@@ -43,7 +44,7 @@ export function groupSources(content: string, sources: ChatSource[]) {
   return { links, referenced, context };
 }
 
-export function sourceCaption(source: ChatSource) {
-  const mode = source.kind === 'full' ? 'Volltext' : source.kind === 'retrieval' ? 'Semantische Suche' : '';
-  return [mode, source.truncated && 'Kontext gekürzt'].filter(Boolean).join(' · ');
+export function sourceCaption(source: ChatSource, language: Language = 'de') {
+  const mode = source.kind === 'full' ? translate(language, 'sources.fulltext') : source.kind === 'retrieval' ? translate(language, 'sources.semantic') : '';
+  return [mode, source.truncated && translate(language, 'sources.truncated')].filter(Boolean).join(' · ');
 }

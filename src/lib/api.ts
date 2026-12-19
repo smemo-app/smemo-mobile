@@ -11,6 +11,7 @@ import type {
   DevicePoll,
   DeviceStart,
   Folder,
+  LlmProviders,
   LoginCredentials,
   Prompt,
   RagSource,
@@ -76,7 +77,7 @@ export async function verifyAccount(current: Connection, address: string, creden
 }
 
 function checkAccess(status: number, login = false) {
-  if (status === 401 && !login) throw new Error('Anmeldung erforderlich oder abgelaufen. Melde dich unter „Verbindung“ erneut an.');
+  if (status === 401 && !login) throw new Error('Anmeldung erforderlich oder abgelaufen. Melde dich unter „Einstellungen“ erneut an.');
   if (status === 429) throw new Error('Zu viele Anfragen. Bitte warte einen Moment und versuche es erneut.');
 }
 
@@ -226,10 +227,19 @@ export function createApi(connection: Connection) {
         body: JSON.stringify({ ...payload, remember: payload.remember === true && !payload.profile_id }),
       }),
     prompts: () => request<{ prompts: Prompt[] }>('/prompts'),
-    analyze: (id: string, templateKey: string) => request(`/sessions/${encodeURIComponent(id)}/analyses`, {
+    // LLM-Provider und installierte Modelle für die Auswahl bei Auswertungen.
+    analysisProviders: () => request<LlmProviders>('/llm/providers'),
+    analyze: (id: string, templateKey: string, options: { provider?: string; model?: string; language?: string } = {}) => request(`/sessions/${encodeURIComponent(id)}/analyses`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ template_key: templateKey }),
+      body: JSON.stringify({
+        template_key: templateKey,
+        ...(options.provider ? { provider: options.provider } : {}),
+        ...(options.model ? { model: options.model } : {}),
+        ...(options.language ? { language: options.language } : {}),
+      }),
     }),
+    cancelAnalysis: (id: string) => request(`/analyses/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+    deleteAnalysis: (id: string) => request(`/analyses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     reprocess: (id: string) => request(`/sessions/${encodeURIComponent(id)}/reprocess`, { method: 'POST' }),
     upload: async (file: AudioFile, title: string, language: string) => {
       const { File } = await import('expo-file-system');

@@ -3,11 +3,13 @@ import { AppState, Text, View } from 'react-native';
 import { Host, Slider } from '@expo/ui';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { IconButton } from '@/components/ui';
+import { useSettings } from '@/lib/settings';
 import { timestamp } from '@/lib/types';
 import { radius, space, type, usePalette } from '@/theme';
 
 export function DraftPlayer({ uri, onError }: { uri: string; onError: (error: unknown) => void }) {
   const c = usePalette();
+  const { t } = useSettings();
   const player = useAudioPlayer({ uri }, { updateInterval: 250 });
   const status = useAudioPlayerStatus(player);
   useEffect(() => {
@@ -26,8 +28,8 @@ export function DraftPlayer({ uri, onError }: { uri: string; onError: (error: un
   }
   return <View style={{ padding: space.md, borderRadius: radius.lg, backgroundColor: c.surface, gap: space.xs }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-      <IconButton label={status.playing ? 'Vorschau pausieren' : 'Aufnahme anhören'} icon={status.playing ? 'pause' : 'play'} onPress={toggle} disabled={!status.isLoaded} testID="preview-audio" />
-      <View style={{ flex: 1 }}><Text style={[type.headline, { color: c.text }]}>Deine Aufnahme</Text><Text style={[type.caption, { color: c.muted }]}>{status.isLoaded ? 'Vor dem Hochladen anhören' : 'Audio wird vorbereitet …'}</Text></View>
+      <IconButton label={status.playing ? t('draft.pause') : t('draft.play')} icon={status.playing ? 'pause' : 'play'} onPress={toggle} disabled={!status.isLoaded} testID="preview-audio" />
+      <View style={{ flex: 1 }}><Text style={[type.headline, { color: c.text }]}>{t('draft.title')}</Text><Text style={[type.caption, { color: c.muted }]}>{status.isLoaded ? t('draft.listen') : t('draft.preparing')}</Text></View>
       <Text style={[type.caption, { color: c.muted, fontVariant: ['tabular-nums'] }]}>{timestamp(status.currentTime * 1000)} / {timestamp(status.duration * 1000)}</Text>
     </View>
     <Host matchContents seedColor={c.accent}><Slider value={status.currentTime} min={0} max={Math.max(status.duration, 0.01)} disabled={!status.isLoaded} testID="preview-position" onValueChange={value => { void player.seekTo(value).catch(onError); }} /></Host>

@@ -3,25 +3,27 @@ import { SmemoLogo } from '@/components/smemo-logo';
 import { IconButton } from '@/components/ui';
 import { useConnection } from '@/lib/connection';
 import { LibraryProvider, useLibrary } from '@/lib/library';
+import { useSettings } from '@/lib/settings';
 import { usePalette } from '@/theme';
 
 function LibraryStack() {
   const c = usePalette();
+  const { t } = useSettings();
   const { configured } = useConnection();
   const { selection, setSelection } = useLibrary();
   return <Stack screenOptions={{ headerStyle: { backgroundColor: c.bg }, headerTintColor: c.text, headerShadowVisible: false, contentStyle: { backgroundColor: c.bg } }}>
     <Stack.Screen name="index" options={{
-      title: selection ? selection.length + ' ausgewählt' : 'Gespräche',
+      title: selection ? t('home.selectedCount', { count: selection.length }) : t('tabs.meetings'),
       headerLargeTitleEnabled: !selection,
       headerLeft: () => selection
-        ? <IconButton label="Auswahl beenden" testID="close-selection" icon="close" onPress={() => setSelection(null)} />
+        ? <IconButton label={t('home.exitSelection')} testID="close-selection" icon="close" onPress={() => setSelection(null)} />
         : <SmemoLogo variant="header" />,
       headerRight: () => configured && !selection
-        ? <IconButton label="Ordner und Zeitraum" testID="library-folders" icon="folder" onPress={() => router.push('/folders')} />
+        ? <IconButton label={t('home.foldersPeriod')} testID="library-folders" icon="folder" onPress={() => router.push('/folders')} />
         : null,
     }} />
     <Stack.Screen name="folders" options={{
-      title: selection?.length ? 'Verschieben' : 'Ordner und Zeitraum',
+      title: selection?.length ? t('home.moveTitle') : t('home.foldersPeriod'),
       headerBackButtonDisplayMode: 'minimal',
     }} />
   </Stack>;

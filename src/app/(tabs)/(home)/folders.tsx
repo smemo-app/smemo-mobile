@@ -6,7 +6,8 @@ import { FolderPicker } from '@/components/folder-picker';
 import { Icon, type IconName } from '@/components/icon';
 import { Button, contentStyle, ErrorNotice, Input, Loading, Screen, Segmented } from '@/components/ui';
 import { useApi, useConnection } from '@/lib/connection';
-import { useLibrary, periods, type Period } from '@/lib/library';
+import { periodOptions, useLibrary, type Period } from '@/lib/library';
+import { useSettings } from '@/lib/settings';
 import { folderPaths } from '@/lib/folders';
 import { errorMessage, type Folder } from '@/lib/types';
 import { radius, size, space, type, usePalette } from '@/theme';
@@ -17,6 +18,7 @@ export default function FoldersScreen() {
   const c = usePalette();
   const api = useApi();
   const navigation = useNavigation();
+  const { t } = useSettings();
   const { configured } = useConnection();
   const { scope, setScope, selection, setSelection, setNotice } = useLibrary();
   const moving = !!selection?.length;
@@ -32,11 +34,11 @@ export default function FoldersScreen() {
   const [parentId, setParentId] = useState('');
   const paths = useMemo(() => folderPaths(folders ?? []), [folders]);
   const destinations = useMemo(() => {
-    const result: Destination[] = [{ id: 'root', path: 'Ohne Ordner', icon: 'library' }];
-    if (!moving) result.unshift({ id: '', path: 'Alle Gespräche', icon: 'wave' });
+    const result: Destination[] = [{ id: 'root', path: t('home.folderUnfiled'), icon: 'library' }];
+    if (!moving) result.unshift({ id: '', path: t('home.folderAll'), icon: 'wave' });
     for (const [id, path] of paths) result.push({ id, path, icon: 'folder' });
     return result;
-  }, [paths, moving]);
+  }, [paths, moving, t]);
 
   useEffect(() => {
     if (!configured) return;
@@ -76,31 +78,31 @@ export default function FoldersScreen() {
     setBusy(true); setError('');
     try {
       const { moved } = await api.moveSessions(selection, folder === 'root' ? null : folder);
-      const count = moved === 1 ? '1 Gespräch' : moved + ' Gespräche';
-      setNotice(folder === 'root' ? count + ' aus Ordner entfernt' : count + ' verschoben nach „' + paths.get(folder) + '“');
+      const count = moved === 1 ? t('home.moveOne') : t('home.moveMany', { count: moved });
+      setNotice(folder === 'root' ? t('folders.removedFromFolder', { count }) : t('folders.movedTo', { count, path: paths.get(folder) ?? '' }));
       setSelection(null);
       if (navigation.isFocused()) close();
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
 
-  if (!configured) return <Screen><Button title="Zur Anmeldung" onPress={() => router.replace('/settings')} /></Screen>;
+  if (!configured) return <Screen><Button title={t('folders.toSignIn')} onPress={() => router.replace('/settings/server')} /></Screen>;
 
   if (creating) return <Screen>
-    <Input label="Ordnername" value={name} onChangeText={setName} testID="folder-name" editable={!busy}
-      maxLength={120} placeholder="Zum Beispiel Team" returnKeyType="done" autoFocus onSubmitEditing={create} />
+    <Input label={t('folders.name')} value={name} onChangeText={setName} testID="folder-name" editable={!busy}
+      maxLength={120} placeholder={t('folders.namePlaceholder')} returnKeyType="done" autoFocus onSubmitEditing={create} />
     {!!paths.size && <View style={{ gap: space.xxs }}>
-      <Text style={[type.subhead, { color: c.muted }]}>Speicherort</Text>
+      <Text style={[type.subhead, { color: c.muted }]}>{t('folders.location')}</Text>
       <Host matchContents seedColor={c.accent}>
-        <Picker selectedValue={parentId} onValueChange={setParentId} enabled={!busy} accessibilityLabel="Übergeordneter Ordner">
-          <Picker.Item label="Oberste Ebene" value="" />
+        <Picker selectedValue={parentId} onValueChange={setParentId} enabled={!busy} accessibilityLabel={t('folders.parent')}>
+          <Picker.Item label={t('folders.topLevel')} value="" />
           {Array.from(paths, ([id, path]) => <Picker.Item key={id} value={id} label={path} />)}
         </Picker>
       </Host>
     </View>}
     <ErrorNotice message={error} />
-    <Button title="Ordner erstellen" icon="addFolder" testID="submit-folder" onPress={create} disabled={!name.trim()} busy={busy} />
-    <Button title="Abbrechen" variant="ghost" disabled={busy} onPress={() => { setCreating(false); setError(''); setName(''); }} />
+    <Button title={t('folders.create')} icon="addFolder" testID="submit-folder" onPress={create} disabled={!name.trim()} busy={busy} />
+    <Button title={t('common.cancel')} variant="ghost" disabled={busy} onPress={() => { setCreating(false); setError(''); setName(''); }} />
   </Screen>;
 
   return <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -109,18 +111,18 @@ export default function FoldersScreen() {
       contentContainerStyle={[contentStyle, { gap: 0, paddingTop: space.xs }]}
       ListHeaderComponent={<View style={{ gap: space.sm }}>
         {moving
-          ? <Text style={[type.body, { color: c.muted }]}>{selection.length === 1 ? 'Wohin soll das Gespräch?' : 'Wohin sollen die ' + selection.length + ' Gespräche?'}</Text>
-          : <Segmented options={periods} value={period} onChange={setPeriod} testID="period" />}
+          ? <Text style={[type.body, { color: c.muted }]}>{selection.length === 1 ? t('folders.moveQuestionOne') : t('folders.moveQuestionMany', { count: selection.length })}</Text>
+          : <Segmented options={periodOptions(t)} value={period} onChange={setPeriod} testID="period" />}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <Text accessibilityRole="header" style={[type.heading, { color: c.text }]}>Ordner</Text>
+          <Text accessibilityRole="header" style={[type.heading, { color: c.text }]}>{t('folders.title')}</Text>
           {folders && <Pressable testID="new-folder" accessibilityRole="button" disabled={busy}
             onPress={() => { setParentId(paths.has(folder) ? folder : ''); setCreating(true); setError(''); }}
             style={({ pressed }) => ({ minHeight: size.touch, gap: space.xs, flexDirection: 'row', alignItems: 'center', opacity: pressed ? 0.6 : 1 })}>
-            <Icon name="addFolder" color={c.accent} /><Text style={[type.headline, { color: c.accent }]}>Neuer Ordner</Text>
+            <Icon name="addFolder" color={c.accent} /><Text style={[type.headline, { color: c.accent }]}>{t('folders.new')}</Text>
           </Pressable>}
         </View>
       </View>}
-      ListEmptyComponent={!error ? <Loading label="Ordner werden geladen …" /> : undefined}
+      ListEmptyComponent={!error ? <Loading label={t('common.loading')} /> : undefined}
       renderItem={({ item }) => <Pressable testID={'folder-' + (item.id || 'all')} disabled={busy}
         accessibilityRole="radio" accessibilityLabel={item.path} accessibilityState={{ checked: folder === item.id }}
         onPress={() => { setFolder(item.id); setError(''); }}
@@ -132,13 +134,13 @@ export default function FoldersScreen() {
         {folder === item.id && <Icon name="check" color={c.accent} />}
       </Pressable>} />
     <View style={[contentStyle, { paddingVertical: space.sm, gap: space.xs }]}>
-      {!moving && !!folders?.length && <Button title="Ordner verwalten" icon="edit" variant="ghost"
+      {!moving && !!folders?.length && <Button title={t('folders.manage')} icon="edit" variant="ghost"
         testID="manage-folders" onPress={() => setManaging(true)} disabled={busy} />}
       <ErrorNotice message={error} onRetry={!folders ? () => { setError(''); setRefresh(n => n + 1); } : undefined} />
-      <Button testID="apply-folder" title={moving ? 'Hierher verschieben' : 'Gespräche anzeigen'}
+      <Button testID="apply-folder" title={moving ? t('folders.moveHere') : t('folders.applyFilter')}
         onPress={apply} busy={busy} disabled={moving && !folder || !!folder && folder !== 'root' && !paths.has(folder)} />
     </View>
-    {managing && folders && <FolderPicker visible title="Ordner verwalten" folders={folders}
+    {managing && folders && <FolderPicker visible title={t('folders.manage')} folders={folders}
       allowAll selected={folder === 'root' ? null : folder || undefined}
       onSelectAll={() => setFolder('')} onSelect={id => setFolder(id ?? 'root')}
       onClose={() => setManaging(false)}

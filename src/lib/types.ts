@@ -82,8 +82,20 @@ export type SessionDetail = {
   tags?: Tag[];
 };
 
-export type Prompt = { key: string; title: string; description: string };
+export type Prompt = { key: string; title: string; description: string; source?: string; provider?: string; model?: string; categories?: string[] };
 export type AudioFile = { uri: string; name: string; mimeType: string; size?: number };
+
+export type LlmModel = { id: string; strength: string; note: string; installed: boolean; capabilities: string[] };
+export type LlmProvider = {
+  name: string;
+  type: string;
+  url?: string;
+  default_model: string;
+  available: boolean;
+  detail: string;
+  models: LlmModel[];
+};
+export type LlmProviders = { default_provider: string; providers: LlmProvider[] };
 
 export type Chat = {
   id: string;
@@ -166,12 +178,6 @@ export type ChatStreamEvent =
 
 
 export const activeStatuses = new Set(['queued', 'preparing', 'transcribing', 'diarizing', 'analyzing']);
-export const statusLabels: Record<string, string> = {
-  uploaded: 'Hochgeladen', capturing: 'Aufnahme', queued: 'Warteschlange',
-  preparing: 'Audio vorbereiten', transcribing: 'Transkription',
-  diarizing: 'Sprecher erkennen', analyzing: 'Auswertung',
-  done: 'Fertig', completed: 'Fertig', failed: 'Fehlgeschlagen',
-};
 
 export function timestamp(ms = 0) {
   const seconds = Math.max(0, Math.floor(ms / 1000));

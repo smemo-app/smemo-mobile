@@ -3,16 +3,17 @@ import { Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { Button, ErrorNotice, Input, Screen } from '@/components/ui';
-import { RecordingCheckSettings } from '@/components/recording-check-settings';
 import { DeviceLogin } from '@/components/device-login';
 import { SmemoLogo } from '@/components/smemo-logo';
 import { Icon } from '@/components/icon';
 import { useConnection } from '@/lib/connection';
+import { useSettings } from '@/lib/settings';
 import { errorMessage } from '@/lib/types';
 import { radius, space, type, usePalette } from '@/theme';
 
-export default function SettingsScreen() {
+export default function ServerScreen() {
   const c = usePalette();
+  const { t } = useSettings();
   const { connection, save, disconnect, configured } = useConnection();
   const [url, setUrl] = useState(connection.url);
   const [username, setUsername] = useState(connection.username || '');
@@ -26,11 +27,7 @@ export default function SettingsScreen() {
   // Beim Anmelden über eine lokale Smemo-CA muss die CA auf dem Gerät
   // installiert sein. iOS vertraut ihr danach automatisch, Android erst mit
   // der in der App mitgelieferten Netzwerksicherheitskonfiguration.
-  const caHint = process.env.EXPO_OS === 'ios'
-    ? 'Verwendet dein Server eine lokale Smemo-CA, installiere sie auf deinem iPhone und aktiviere das Zertifikatsvertrauen in den Einstellungen.'
-    : process.env.EXPO_OS === 'android'
-      ? 'Verwendet dein Server eine lokale Smemo-CA, installiere sie auf dem Gerät als CA-Zertifikat (Einstellungen → Sicherheit). Die App vertraut installierten Nutzer-CAs.'
-      : '';
+  const caHint = process.env.EXPO_OS === 'ios' ? t('server.caIos') : process.env.EXPO_OS === 'android' ? t('server.caAndroid') : '';
   async function connect() {
     if (busy) return;
     setBusy(true); setError(''); setVerified(false);
@@ -47,33 +44,29 @@ export default function SettingsScreen() {
       <SmemoLogo variant="login" />
       <View style={{ flex: 1, gap: space.xxs }}>
         <Text accessibilityRole="header" style={[type.heading, { color: c.text }]}>
-          {saved ? verified ? 'Erfolgreich verbunden' : 'Smemo-Konto' : 'Bei Smemo anmelden'}
+          {saved ? verified ? t('server.connected') : t('server.account') : t('server.signIn')}
         </Text>
         <Text style={[type.subhead, { color: c.muted }]}>
-          {saved ? verified ? 'Verbindung geprüft.' : 'Deine Sitzung ist gespeichert.'
-            : 'Nutze dein Konto aus der Web-App.'}
+          {saved ? verified ? t('server.connectedHint') : t('server.sessionSaved') : t('server.useAccount')}
         </Text>
       </View>
     </View>
     <View style={{ gap: space.sm }}>
-      <Input label="Server-Adresse" value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://dein-smemo-server.ch" editable={!busy} testID="server-url" />
+      <Input label={t('server.address')} value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder={t('server.addressPlaceholder')} editable={!busy} testID="server-url" />
       {!!caHint && url.trim().toLowerCase().startsWith('https://') && <Text style={[type.caption, { color: c.muted }]}>{caHint}</Text>}
-      <Input label="Benutzername" value={username} onChangeText={setUsername} autoComplete="username" autoCapitalize="none" autoCorrect={false} placeholder="Dein Smemo-Benutzerkonto" editable={!busy} testID="server-username" />
-      <Input label="Passwort" value={password} onChangeText={setPassword} autoComplete="current-password" secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder={saved ? 'Nur für eine neue Anmeldung nötig' : 'Passwort deines Benutzerkontos'} editable={!busy} testID="server-password" />
-      <Input label="2FA-Code (falls aktiviert)" value={totp} onChangeText={setTotp} autoComplete="one-time-code" maxLength={6} keyboardType="number-pad" autoCorrect={false} editable={!busy} testID="server-totp" />
-      <Text style={[type.caption, { color: c.muted }]}>Hardware-Schlüssel/Passkeys: in der Web-App mit Passkey anmelden. Hier hilft der 2FA-Code, falls 2FA aktiviert ist.</Text>
+      <Input label={t('server.username')} value={username} onChangeText={setUsername} autoComplete="username" autoCapitalize="none" autoCorrect={false} placeholder={t('server.usernamePlaceholder')} editable={!busy} testID="server-username" />
+      <Input label={t('server.password')} value={password} onChangeText={setPassword} autoComplete="current-password" secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder={saved ? t('server.passwordSavedPlaceholder') : t('server.passwordPlaceholder')} editable={!busy} testID="server-password" />
+      <Input label={t('server.totp')} value={totp} onChangeText={setTotp} autoComplete="one-time-code" maxLength={6} keyboardType="number-pad" autoCorrect={false} editable={!busy} testID="server-totp" />
+      <Text style={[type.caption, { color: c.muted }]}>{t('server.passkeyNote')}</Text>
     </View>
     <ErrorNotice message={error} />
-    <Button title={saved ? 'Verbindung prüfen' : 'Anmelden'} icon="server" onPress={connect} busy={busy} testID="connect-server" />
-    {verified && !changed && <Button title="Zu deinen Gesprächen" icon="arrow" variant="secondary" onPress={() => router.navigate('/(tabs)/(home)')} />}
+    <Button title={saved ? t('server.checkConnection') : t('server.signInButton')} icon="server" onPress={connect} busy={busy} testID="connect-server" />
+    {verified && !changed && <Button title={t('server.toConversations')} icon="arrow" variant="secondary" onPress={() => router.navigate('/(tabs)/(home)')} />}
     <DeviceLogin url={url} onConnected={next => {
       setUrl(next.url); setUsername(next.username || ''); setPassword(''); setTotp(''); setVerified(true); setError('');
     }} />
-    <View style={{ flexDirection: 'row', gap: space.sm, paddingTop: space.xs }}><Icon name="shield" color={c.muted} /><Text style={[type.subhead, { color: c.muted, flex: 1 }]}>Smemo speichert deine Sitzung im geschützten Gerätespeicher. Passwort und 2FA-Code werden nicht gespeichert.</Text></View>
-    <RecordingCheckSettings />
-    <Button title="App-Tutorial" variant="secondary" icon="play" disabled={busy} testID="open-tutorial"
-      onPress={() => router.push({ pathname: '/tutorial', params: { from: 'settings' } })} />
-    {configured && <Button title="Abmelden" variant="ghost" disabled={busy} onPress={async () => {
+    <View style={{ flexDirection: 'row', gap: space.sm, paddingTop: space.xs }}><Icon name="shield" color={c.muted} /><Text style={[type.subhead, { color: c.muted, flex: 1 }]}>{t('server.sessionNote')}</Text></View>
+    {configured && <Button title={t('server.signOut')} variant="ghost" disabled={busy} onPress={async () => {
       try { await disconnect(); setUrl(connection.url); setUsername(''); setPassword(''); setTotp(''); setVerified(false); setError(''); }
       catch (e) { setError(errorMessage(e)); }
     }} />}

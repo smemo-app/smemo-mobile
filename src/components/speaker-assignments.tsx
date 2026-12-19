@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { rememberBlockedReason, speakerFeedback } from '@/lib/speaker-profile';
 import { useApi } from '@/lib/connection';
+import { useSettings } from '@/lib/settings';
 import { errorMessage, timestamp, type SessionDetail, type SpeakerCluster, type VoiceProfile } from '@/lib/types';
 import { radius, size, space, type, usePalette } from '@/theme';
 import { Icon } from './icon';
@@ -12,6 +13,7 @@ type OnSaved = (detail: SessionDetail) => void;
 
 export function SpeakerAssignments({ detail, onSaved }: { detail: SessionDetail; onSaved: OnSaved }) {
   const c = usePalette();
+  const { t } = useSettings();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [saved, setSaved] = useState<ReturnType<typeof speakerFeedback> & { id: string }>();
@@ -23,12 +25,12 @@ export function SpeakerAssignments({ detail, onSaved }: { detail: SessionDetail;
   const current = Array.from(voices.values()).find(item => item.id === editing);
   const example = current && detail.segments.find(segment => segment.speaker_key === current.cluster_key);
   return <View style={{ backgroundColor: c.surface, borderRadius: radius.lg, paddingHorizontal: space.md }}>
-    <Pressable testID="speaker-assignments" accessibilityRole="button" accessibilityLabel="Stimmen zuordnen"
+    <Pressable testID="speaker-assignments" accessibilityRole="button" accessibilityLabel={t('speakers.title')}
       accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)}
       style={({ pressed }) => ({ minHeight: size.touch, flexDirection: 'row', alignItems: 'center', gap: space.xs,
         paddingVertical: space.sm, opacity: pressed ? 0.65 : 1 })}>
       <Icon name="person" color={c.accent} size={size.smallIcon} />
-      <Text style={[type.subhead, { flex: 1, color: c.text }]}>Stimmen zuordnen</Text>
+      <Text style={[type.subhead, { flex: 1, color: c.text }]}>{t('speakers.title')}</Text>
       <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={size.smallIcon} color={c.muted} />
     </Pressable>
     {current ? <View style={{ display: expanded ? 'flex' : 'none', paddingBottom: space.md, gap: space.sm }}>
@@ -41,17 +43,17 @@ export function SpeakerAssignments({ detail, onSaved }: { detail: SessionDetail;
           onSaved(updated);
         }} />
     </View> : expanded && Array.from(voices.values(), (cluster, index) => {
-      const status = cluster.profile_id ? 'Profil verknüpft' : cluster.suggested_profile_id ? 'Vorschlag prüfen' : '';
+      const status = cluster.profile_id ? t('speakers.profileLinked') : cluster.suggested_profile_id ? t('speakers.checkSuggestion') : '';
       const feedback = saved?.id === cluster.id ? saved : undefined;
       return <Pressable key={cluster.id} testID={'speaker-edit-' + index} accessibilityRole="button"
-        accessibilityLabel={['Stimme ' + (index + 1), cluster.label, cluster.role, feedback?.text || status, 'Bearbeiten'].filter(Boolean).join(', ')}
+        accessibilityLabel={[t('speakers.voice', { index: index + 1 }), cluster.label, cluster.role, feedback ? t(feedback.text) : status, t('speakers.edit')].filter(Boolean).join(', ')}
         onPress={() => { setSaved(undefined); setEditing(cluster.id); }}
         style={({ pressed }) => ({ minHeight: size.touch, flexDirection: 'row', gap: space.xs, alignItems: 'center',
           paddingVertical: space.sm, borderTopWidth: 0.5, borderColor: c.line, opacity: pressed ? 0.65 : 1 })}>
         <View style={{ flex: 1 }}>
           <Text style={[type.headline, { color: c.text }]}>{cluster.label}</Text>
           {!!cluster.role && <Text style={[type.subhead, { color: c.muted }]}>{cluster.role}</Text>}
-          {feedback ? <Text accessibilityLiveRegion="polite" style={[type.caption, { color: feedback.warning ? c.danger : c.success }]}>{feedback.text}</Text>
+          {feedback ? <Text accessibilityLiveRegion="polite" style={[type.caption, { color: feedback.warning ? c.danger : c.success }]}>{t(feedback.text)}</Text>
             : !!status && <Text style={[type.caption, { color: cluster.profile_id ? c.muted : c.accent }]}>{status}</Text>}
         </View>
         <Icon name="chevron" size={size.smallIcon} color={c.muted} />
@@ -65,6 +67,7 @@ function SpeakerEditor({ sessionId, cluster, onCancel, onSaved }: {
   onSaved: (updated: SessionDetail, feedback: ReturnType<typeof speakerFeedback>) => void;
 }) {
   const c = usePalette();
+  const { t } = useSettings();
   const api = useApi();
   const [name, setName] = useState(cluster.label);
   const [role, setRole] = useState(cluster.role ?? '');
@@ -103,7 +106,7 @@ function SpeakerEditor({ sessionId, cluster, onCancel, onSaved }: {
     if (!valid || saving) return;
     // Older servers silently ignore role changes and cannot unlink a profile.
     if (cluster.role === undefined && (role.trim() || (cluster.profile_id && !profile))) {
-      setError('Für Rollen oder das Lösen eines Profils ist ein Server-Update nötig.');
+      setError(t('speakers.roleNeedsServer'));
       return;
     }
     setSaving(true);
@@ -123,34 +126,34 @@ function SpeakerEditor({ sessionId, cluster, onCancel, onSaved }: {
 
   return <>
     {suggestion && !profile && <View style={{ backgroundColor: c.tint, padding: space.sm, borderRadius: radius.md, gap: space.xxs }}>
-      <Text style={[type.subhead, { color: c.text }]}>Unsicherer Vorschlag · {suggestion.name}</Text>
-      <Text style={[type.caption, { color: c.muted }]}>Prüfe die Stimme. Erst beim Speichern wird das ausgewählte Profil verknüpft.</Text>
-      <Button title="Vorschlag auswählen" testID="speaker-suggestion" variant="secondary" disabled={saving} onPress={() => selectProfile(suggestion)} />
+      <Text style={[type.subhead, { color: c.text }]}>{t('speakers.suggestion', { name: suggestion.name })}</Text>
+      <Text style={[type.caption, { color: c.muted }]}>{t('speakers.suggestionHint')}</Text>
+      <Button title={t('speakers.suggestionSelect')} testID="speaker-suggestion" variant="secondary" disabled={saving} onPress={() => selectProfile(suggestion)} />
     </View>}
-    <Input label="Name der Person" testID="speaker-name" value={name} editable={!saving} maxLength={80}
+    <Input label={t('speakers.name')} testID="speaker-name" value={name} editable={!saving} maxLength={80}
       autoCapitalize="words" autoCorrect={false} selectTextOnFocus onChangeText={value => { setName(value); setProfile(null); setRemember(false); }} />
-    {!name.trim() && <Text style={[type.subhead, { color: c.danger }]}>Gib einen Namen ein.</Text>}
-    <Input label="Rolle (optional)" testID="speaker-role" value={role} editable={!saving} maxLength={80}
-      placeholder="z. B. Projektleitung" onChangeText={setRole} />
-    {profile && <Chip label={profile === cluster.profile_id ? 'Profil verknüpft' : 'Profil ausgewählt'} removable accessibilityLabel="Profilverknüpfung entfernen"
+    {!name.trim() && <Text style={[type.subhead, { color: c.danger }]}>{t('speakers.nameRequired')}</Text>}
+    <Input label={t('speakers.role')} testID="speaker-role" value={role} editable={!saving} maxLength={80}
+      placeholder={t('speakers.rolePlaceholder')} onChangeText={setRole} />
+    {profile && <Chip label={profile === cluster.profile_id ? t('speakers.profileLinkedChip') : t('speakers.profileSelected')} removable accessibilityLabel={t('speakers.unlink')}
       disabled={saving} onPress={() => setProfile(null)} />}
-    {cluster.profile_id && !profile && !shouldRemember && <Text style={[type.caption, { color: c.muted }]}>Beim Speichern wird die bisherige Profilverknüpfung für dieses Gespräch gelöst.</Text>}
+    {cluster.profile_id && !profile && !shouldRemember && <Text style={[type.caption, { color: c.muted }]}>{t('speakers.unlinkNote')}</Text>}
     {!!profileError && <ErrorNotice message={profileError} />}
-    {!showProfiles || !profiles ? <Button title={profileError ? 'Profile erneut laden' : 'Eigene Profile anzeigen'} variant="ghost" testID="speaker-profiles"
+    {!showProfiles || !profiles ? <Button title={profileError ? t('speakers.reloadProfiles') : t('speakers.loadProfiles')} variant="ghost" testID="speaker-profiles"
       onPress={() => { setProfileError(''); setShowProfiles(true); }} busy={loading} disabled={saving} />
       : profiles.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
         {profiles.map(item => <Chip key={item.id} label={item.name} selected={profile === item.id} disabled={saving}
           onPress={() => selectProfile(item)} />)}
-      </View> : <Text style={[type.subhead, { color: c.muted }]}>Keine eigenen Profile vorhanden.</Text>}
+      </View> : <Text style={[type.subhead, { color: c.muted }]}>{t('speakers.noProfiles')}</Text>}
     {!profile ? <View style={{ gap: space.xxs }}>
       <Host matchContents={{ vertical: true }} seedColor={c.accent}>
-        <Switch label="Stimme für künftige Gespräche merken" value={shouldRemember} testID="speaker-remember"
+        <Switch label={t('speakers.remember')} value={shouldRemember} testID="speaker-remember"
           disabled={saving || !!blocked} onValueChange={setRemember} />
       </Host>
-      <Text style={[type.caption, { color: c.muted }]}>{blocked || 'Beim Merken wird ein Stimmprofil in deinem Konto angelegt oder ein gleichnamiges Profil aktualisiert.'}</Text>
-    </View> : <Text style={[type.caption, { color: c.muted }]}>Die Verknüpfung gilt nur für dieses Gespräch. Das Stimmprofil bleibt unverändert.</Text>}
+      <Text style={[type.caption, { color: c.muted }]}>{blocked ? t(blocked) : t('speakers.rememberHint')}</Text>
+    </View> : <Text style={[type.caption, { color: c.muted }]}>{t('speakers.linkNote')}</Text>}
     <ErrorNotice message={error} />
-    <Button title={shouldRemember ? 'Speichern und Stimme merken' : 'Speichern'} icon="check" testID="speaker-save" onPress={save} busy={saving} disabled={!valid} />
-    <Button title="Abbrechen" variant="ghost" testID="speaker-cancel" onPress={onCancel} disabled={saving} />
+    <Button title={shouldRemember ? t('speakers.saveAndRemember') : t('speakers.save')} icon="check" testID="speaker-save" onPress={save} busy={saving} disabled={!valid} />
+    <Button title={t('common.cancel')} variant="ghost" testID="speaker-cancel" onPress={onCancel} disabled={saving} />
   </>;
 }
