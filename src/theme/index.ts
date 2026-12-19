@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { Platform, useColorScheme, type ColorSchemeName, type TextStyle } from 'react-native';
 import { Color } from 'expo-router';
 import { useSettings } from '@/lib/settings';
@@ -32,7 +31,13 @@ const brand = {
 } as const;
 export function usePalette() {
   const scheme = useAppColorScheme();
-  const semantic = useMemo(() => semanticColors(scheme), [scheme]);
+  // Bewusst ohne useMemo: semanticColors liest die Systemfarben
+  // (Color.ios/android) bei jedem Aufruf frisch. Ein Cache würde die zunächst
+  // aufgelösten Werte festhalten, obwohl sich die nativen Farben erst nach
+  // Appearance.setColorScheme neu auflösen – die Palette bliebe dann beim
+  // Wechsel von Dunkel auf Hell (und umgekehrt) dunkel, bis der Bildschirm
+  // neu aufgebaut wird.
+  const semantic = semanticColors(scheme);
   return { ...semantic, ...brand[scheme === 'dark' ? 'dark' : 'light'] };
 }
 export const space = { xxs: 4, xs: 8, sm: 12, md: 16, lg: 20, xl: 24, xxl: 32, huge: 40, giant: 48, section: 64 } as const;
