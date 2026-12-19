@@ -17,17 +17,18 @@ export default function SettingsScreen() {
   const [username, setUsername] = useState(connection.username || '');
   const [password, setPassword] = useState('');
   const [totp, setTotp] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState('');
-  const changed = url.trim().replace(/\/+$/, '') !== connection.url || username.trim() !== (connection.username || '') || !!password || !!totp;
+  const changed = url.trim().replace(/\/+$/, '') !== connection.url || username.trim() !== (connection.username || '') || !!password || !!totp || !!recoveryCode;
   const saved = configured && !changed;
   async function connect() {
     if (busy) return;
     setBusy(true); setError(''); setVerified(false);
     try {
-      await save(url, { username, password, totp });
-      setPassword(''); setTotp(''); setVerified(true);
+      await save(url, { username, password, totp, recoveryCode });
+      setPassword(''); setTotp(''); setRecoveryCode(''); setVerified(true);
       if (process.env.EXPO_OS === 'ios') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
@@ -52,7 +53,8 @@ export default function SettingsScreen() {
       <Input label="Benutzername" value={username} onChangeText={setUsername} autoComplete="username" autoCapitalize="none" autoCorrect={false} placeholder="Dein Smemo-Benutzerkonto" editable={!busy} testID="server-username" />
       <Input label="Passwort" value={password} onChangeText={setPassword} autoComplete="current-password" secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder={saved ? 'Nur für eine neue Anmeldung nötig' : 'Passwort deines Benutzerkontos'} editable={!busy} testID="server-password" />
       <Input label="2FA-Code (falls aktiviert)" value={totp} onChangeText={setTotp} autoComplete="one-time-code" maxLength={6} keyboardType="number-pad" autoCorrect={false} editable={!busy} testID="server-totp" />
-      <Text style={[type.caption, { color: c.muted }]}>Hardware-Schlüssel/Passkeys: in der Web-App mit Passkey anmelden. Hier hilft der 2FA-Code, falls 2FA aktiviert ist.</Text>
+      <Input label="Wiederherstellungscode (Notfallzugang)" value={recoveryCode} onChangeText={setRecoveryCode} autoCapitalize="characters" autoCorrect={false} placeholder="Nur bei passwortlosen Konten bzw. als Notfallzugang" editable={!busy} testID="server-recovery" />
+      <Text style={[type.caption, { color: c.muted }]}>Hardware-Schlüssel/Passkeys funktionieren nur in der Web-App. Hier hilft der 2FA-Code (falls aktiviert) – und für passwortlose Konten der Wiederherstellungscode.</Text>
     </View>
     <ErrorNotice message={error} />
     <Button title={saved ? 'Verbindung prüfen' : 'Anmelden'} icon="server" onPress={connect} busy={busy} testID="connect-server" />
@@ -62,7 +64,7 @@ export default function SettingsScreen() {
     <Button title="App-Tutorial" variant="secondary" icon="play" disabled={busy} testID="open-tutorial"
       onPress={() => router.push({ pathname: '/tutorial', params: { from: 'settings' } })} />
     {configured && <Button title="Abmelden" variant="ghost" disabled={busy} onPress={async () => {
-      try { await disconnect(); setUrl(connection.url); setUsername(''); setPassword(''); setTotp(''); setVerified(false); setError(''); }
+      try { await disconnect(); setUrl(connection.url); setUsername(''); setPassword(''); setTotp(''); setRecoveryCode(''); setVerified(false); setError(''); }
       catch (e) { setError(errorMessage(e)); }
     }} />}
   </Screen>;
