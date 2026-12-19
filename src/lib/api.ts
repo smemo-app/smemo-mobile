@@ -87,6 +87,19 @@ function publicAuthPath(path: string) {
     path.startsWith('/auth/device/token');
 }
 
+// Ein Transportfehler kann ein echtes Netzwerkproblem sein – oder ein nicht
+// akzeptiertes TLS-Zertifikat. Android (OkHttp) und iOS (Foundation) liefern
+// dafür unterschiedliche Texte; nur in diesem Fall wird die Meldung präzisiert.
+const certificateError = /certpath|trust anchor|certificate|sslhandshake|sslpeer|hostname .* not (?:verified|matched)|nsurlerrordomain code=-120|not trusted|server certificate/i;
+
+function transportMessage(error: unknown) {
+  const text = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  if (certificateError.test(text)) {
+    return 'Das TLS-Zertifikat des Servers wird nicht akzeptiert. Die Smemo-CA muss auf diesem Gerät als CA-Zertifikat installiert sein, und die Server-Adresse (Name/IP inkl. Port) muss genau zum Zertifikat passen.';
+  }
+  return 'Server nicht erreichbar. Adresse und Netzwerkverbindung prüfen.';
+}
+
 export function createApi(connection: Connection) {
   function authHeaders(input?: HeadersInit) {
     const headers = new Headers(input);
@@ -106,7 +119,7 @@ export function createApi(connection: Connection) {
         // Expo's native fetch can reject with Error (not just TypeError).
         // Translate transport errors here, before handling HTTP/API errors.
         if (controller.signal.aborted) throw error;
-        throw new Error('Server nicht erreichbar. Adresse und Netzwerkverbindung prüfen.');
+        throw new Error(transportMessage(error));
       });
       if (!response.ok) {
         if ([502, 503, 504].includes(response.status) ||
@@ -125,7 +138,7 @@ export function createApi(connection: Connection) {
         throw new Error('Der Server antwortet nicht rechtzeitig. Bitte die Verbindung prüfen.');
       }
       if (error instanceof TypeError) {
-        throw new Error('Server nicht erreichbar. Adresse und Netzwerkverbindung prüfen.');
+        throw new Error(transportMessage(error));
       }
       throw error;
     } finally { clearTimeout(timer); }

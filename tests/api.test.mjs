@@ -392,3 +392,23 @@ test('device login uses the RFC 8628 contract without a session', async () => {
   assert.equal(approved.token, 'device-session');
   assert.equal(approved.user.username, 'mobile');
 });
+
+test('certificate transport errors show a precise hint instead of the generic message', async t => {
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('javax.net.ssl.SSLHandshakeException: java.security.cert.CertPathValidatorException: Trust anchor for certification path not found.');
+  });
+  await assert.rejects(
+    createApi({ url: baseUrl, sessionToken: 'test-session' }).verify(),
+    /TLS-Zertifikat des Servers wird nicht akzeptiert/,
+  );
+});
+
+test('hostname mismatches are also reported as a certificate problem', async t => {
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Hostname smemo.lan not verified against the certificate');
+  });
+  await assert.rejects(
+    createApi({ url: baseUrl, sessionToken: 'test-session' }).verify(),
+    /TLS-Zertifikat des Servers wird nicht akzeptiert/,
+  );
+});
