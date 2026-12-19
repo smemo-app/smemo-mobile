@@ -100,6 +100,15 @@ export default function HomeScreen() {
       && matchesPeriod(item.created_at, scope.period, now)
       && matchesSessionSearch(item, filters.query, paths));
   }, [sessions, filters, paths, scope]);
+  // Schnellzugriff: die 5 neuesten Gespräche – unabhängig von Ordner und
+  // Zeitraum, damit ein Gespräch auch beim Stöbern in einem Ordner sofort
+  // zu finden ist. Suche/Tag/Favoriten wirken wie auf der Web-Übersicht.
+  const recent = useMemo(() => (sessions || [])
+    .filter(item => matchesMetadata(item, filters, activeStatuses)
+      && matchesSessionSearch(item, filters.query, paths))
+    .slice()
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .slice(0, 5), [sessions, filters, paths]);
   const total = (sessions || []).reduce((sum, s) => sum + s.duration_ms, 0);
   const countLabel = sessions && (filtered
     ? visible.length + ' von ' + sessions.length + (sessions.length === 1 ? ' Gespräch' : ' Gesprächen')
@@ -152,6 +161,21 @@ export default function HomeScreen() {
               <Text style={[type.caption, { color: c.accent, fontWeight: '600' }]}>Auswählen</Text>
             </Pressable>
           </View>}
+        </View>}
+        {configured && !selecting && !!recent.length && <View style={{ gap: space.xs }}>
+          <Text accessibilityRole="header" style={[type.subhead, { color: c.muted }]}>Neueste</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ gap: space.xs, paddingEnd: space.xs }}>
+            {recent.map(item => <Pressable key={item.id} testID={'latest-' + item.id} accessibilityRole="button"
+              accessibilityLabel={[item.title, shortDate(item.created_at), durationLabel(item.duration_ms)].filter(Boolean).join(', ')}
+              onPress={() => { Keyboard.dismiss(); router.push({ pathname: '/session/[id]', params: { id: item.id } }); }}
+              style={({ pressed }) => ({ width: 200, gap: space.xxs, padding: space.sm, borderRadius: radius.lg, borderCurve: 'continuous',
+                backgroundColor: pressed ? c.inset : c.tint })}>
+              <Text numberOfLines={2} style={[type.subhead, { color: c.text, minHeight: 36 }]}>{item.title}</Text>
+              <Text style={[type.caption, { color: c.muted }]}>{shortDate(item.created_at)} · {durationLabel(item.duration_ms)}</Text>
+              {item.status !== 'done' && item.status !== 'completed' && <StatusBadge status={item.status} />}
+            </Pressable>)}
+          </ScrollView>
         </View>}
       </View>}
       ListEmptyComponent={!configured ? <EmptyState title="Alles beginnt mit einem Gespräch." message="Aufnahmen, Transkripte und Auswertungen bleiben auf deinem eigenen Server." icon="shield" />
