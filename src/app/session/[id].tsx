@@ -11,6 +11,7 @@ import { AnalysisContent } from '@/components/analysis-content';
 import { useApi, useConnection } from '@/lib/connection';
 import { useSettings } from '@/lib/settings';
 import { activeStatuses, errorMessage, timestamp, type Analysis, type Folder, type RecordingPause, type SessionDetail } from '@/lib/types';
+import { folderPaths } from '@/lib/folders';
 import { durationLabel, searchable } from '@/lib/presentation';
 import { sourceSegment, sourceTime } from '@/lib/transcript-position';
 import { radius, size, space, type, usePalette } from '@/theme';
@@ -104,6 +105,8 @@ export default function SessionScreen() {
     return () => { active = false; };
   }, [api, configured]));
   const segments = useMemo(() => (detail?.segments || []).filter(segment => searchable(segment.text + ' ' + segment.speaker_label).includes(searchable(query))), [detail, query]);
+  const paths = useMemo(() => folderPaths(folders), [folders]);
+  const folderPath = detail?.session.folder_id ? paths.get(detail.session.folder_id) ?? '' : '';
   const source = useMemo(() => sourceSegment(detail?.segments ?? [], ms), [detail, ms]);
   const speakers = Array.from(new Set((detail?.segments || []).map(s => s.speaker_key || s.speaker_label || '')));
   const processing = !!detail && activeStatuses.has(detail.session.status);
@@ -113,6 +116,13 @@ export default function SessionScreen() {
     const text = tab === 'transcript' ? detail.segments.map(s => (s.speaker_label || t('session.speaker')) + ' · ' + timestamp(s.start_ms) + '\n' + s.text).join('\n\n')
       : detail.analyses.filter(a => a.content).map(a => a.title + '\n\n' + a.content).join('\n\n');
     try { await Share.share({ title: detail.session.title, message: detail.session.title + '\n\n' + text }); }
+    catch (e) { setError(errorMessage(e)); }
+  }
+  // Einzelne Auswertung teilen: Das System-Sheet bietet E-Mail, WhatsApp & Co.
+  async function shareAnalysis(analysis: Analysis) {
+    if (!detail || !analysis.content) return;
+    const title = [detail.session.title, analysis.title].filter(Boolean).join(' – ');
+    try { await Share.share({ title, message: title + '\n\n' + analysis.content }); }
     catch (e) { setError(errorMessage(e)); }
   }
   async function askChat() {
@@ -225,7 +235,7 @@ export default function SessionScreen() {
         <Pressable testID="session-folder" accessibilityRole="button" accessibilityLabel={t('session.folderChoose')} onPress={() => setFolderOpen(true)}
           style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: space.xxs, minHeight: size.touch, paddingVertical: space.xxs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: c.line }}>
           <Icon name="folder" size={size.smallIcon} color={c.muted} />
-          <Text style={[type.caption, { color: c.text }]}>{detail.session.folder_id ? (folders.find(folder => folder.id === detail.session.folder_id)?.name || t('home.folders')) : t('session.noFolder')}</Text>
+          <Text style={[type.caption, { color: c.text }]}>{folderPath || (detail.session.folder_id ? t('home.folders') : t('session.noFolder'))}</Text>
         </Pressable>
       </View>
       {editing && <View style={{ backgroundColor: c.surface, borderRadius: radius.lg, padding: space.sm, gap: space.xs }}>
@@ -255,6 +265,7 @@ export default function SessionScreen() {
         {!!detail.recording_pauses?.length && <RecordingLog pauses={detail.recording_pauses} />}
         {detail.analyses.map(analysis => <View key={analysis.id} style={{ backgroundColor: c.surface, borderRadius: radius.xl, borderCurve: 'continuous', padding: space.xl, gap: space.lg }}>
           <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}><View style={{ padding: space.xs, backgroundColor: c.violetTint, borderRadius: radius.sm }}><Icon name="sparkle" color={c.violet} size={size.smallIcon} /></View><Text style={[type.headline, { color: c.text, flex: 1 }]}>{analysis.title}</Text>
+            {!!analysis.content && <IconButton label={t('session.shareAnalysisLabel', { title: analysis.title })} icon="share" testID={'analysis-share-' + analysis.id} onPress={() => { void shareAnalysis(analysis); }} />}
             <IconButton label={t('session.analysisDeleteLabel', { title: analysis.title })} icon="trash" testID={'analysis-delete-' + analysis.id} onPress={() => confirmDeleteAnalysis(analysis)} /></View>
           {analysis.status === 'running' && <Loading label={t('session.analysisRunning')} />}
           {!!analysis.content && <AnalysisContent content={analysis.content} />}

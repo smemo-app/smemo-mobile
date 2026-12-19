@@ -108,6 +108,58 @@ export function subtreeCount(node: FolderNode, counts: Map<string, number>): num
   return (counts.get(node.folder.id) || 0) + node.children.reduce((sum, child) => sum + subtreeCount(child, counts), 0);
 }
 
+export type FolderListRow<T> =
+  | { kind: 'folder'; folder: Folder; depth: number; count: number; expandable: boolean }
+  | { kind: 'unfiled'; depth: 0; count: number }
+  | { kind: 'item'; item: T; depth: number };
+
+// Flache, einrückbare Zeilen für die Gesprächsliste: Ordner erscheinen als
+// Überschriften, Aufnahmen darunter. Beim Suchen/Filter werden leere Zweige
+// ausgeblendet, damit nur Treffer sichtbar bleiben.
+export function folderRows<T extends { folder_id?: string | null }>(
+  items: T[],
+  folders: Folder[],
+  { collapsed = new Set<string>(), showEmpty = false }: { collapsed?: ReadonlySet<string>; showEmpty?: boolean } = {},
+): FolderListRow<T>[] {
+  const known = new Set(folders.map(folder => folder.id));
+  const byFolder = new Map<string, T[]>();
+  const unfiled: T[] = [];
+  for (const item of items) {
+    const id = item.folder_id && known.has(item.folder_id) ? item.folder_id : '';
+    if (!id) { unfiled.push(item); continue; }
+    byFolder.set(id, [...(byFolder.get(id) || []), item]);
+  }
+  const tree = folderTree(folders);
+  const counts = new Map<string, number>();
+  function count(node: FolderNode): number {
+    const total = (byFolder.get(node.folder.id)?.length || 0)
+      + node.children.reduce((sum, child) => sum + count(child), 0);
+    counts.set(node.folder.id, total);
+    return total;
+  }
+  tree.forEach(count);
+
+  const rows: FolderListRow<T>[] = [];
+  function walk(node: FolderNode, depth: number) {
+    const total = counts.get(node.folder.id) || 0;
+    if (!showEmpty && !total) return;
+    const own = byFolder.get(node.folder.id)?.length || 0;
+    rows.push({ kind: 'folder', folder: node.folder, depth, count: total, expandable: node.children.length > 0 || own > 0 });
+    if (collapsed.has(node.folder.id)) return;
+    for (const child of node.children) walk(child, depth + 1);
+    for (const item of byFolder.get(node.folder.id) || []) rows.push({ kind: 'item', item, depth: depth + 1 });
+  }
+  tree.forEach(node => walk(node, 0));
+
+  if (unfiled.length || showEmpty) {
+    rows.push({ kind: 'unfiled', depth: 0, count: unfiled.length });
+    if (!collapsed.has('root')) {
+      for (const item of unfiled) rows.push({ kind: 'item', item, depth: 1 });
+    }
+  }
+  return rows;
+}
+
 // Aufnahmen nach Ordner gruppieren, in Baumreihenfolge für Chat/Auswahl.
 export function groupByFolder<T extends { folder_id?: string | null }>(items: T[], folders: Folder[]): { node: FolderNode | null; folderId: string; items: T[] }[] {
   const tree = folderTree(folders);

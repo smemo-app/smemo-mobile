@@ -29,9 +29,13 @@ Mit ImageMagick 7 lassen sich die mitgelieferten PNGs bei Bedarf über
 - Chatoptionen und Tagbearbeitung lassen sich aufklappen, damit Verlauf und
   Auswertungen mehr Platz erhalten.
 - Chatquellen öffnen den passenden Transkriptabschnitt mit einer Markierung.
-- Die Startseite zeigt die drei jüngsten Aufnahmen und darunter den Ordnerbaum.
-  Ordner lassen sich dort anlegen, umbenennen und verschieben; gelöscht wird nur
+- Die Startseite zeigt die drei jüngsten Aufnahmen. Darunter ist die
+  Gesprächsliste nach Ordnern gruppiert: Ordner lassen sich auf- und zuklappen,
+  ein Tipp auf den Ordner filtert die Liste samt Unterordnern. Ordner werden
+  über „Ordner verwalten“ angelegt, umbenannt und verschoben; gelöscht wird nur
   nach Rückfrage und nur, wenn der Ordner keine Aufnahmen mehr enthält.
+- Jede Auswertung lässt sich direkt über ihr Teilen-Symbol weitergeben. Das
+  System-Sheet bietet E-Mail, WhatsApp und andere installierte Apps an.
 - Im Chat wählt man den Kontext über denselben Ordnerbaum statt einer flachen Liste.
 - KI-Auswertungen lassen sich nach Rückfrage löschen. Beim Erstellen wird ein
   installiertes Modell mit Stärke- und Geschwindigkeits-Hinweis wie im Web gewählt.

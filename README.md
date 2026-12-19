@@ -19,13 +19,13 @@ Sprechererkennung und KI-Auswertung laufen auf dem Smemo-Rechner, nicht auf dem 
 - Gestoppte Aufnahme/Import als lokalen Entwurf behalten; fehlgeschlagenen Upload erneut versuchen.
 - Sprache automatisch erkennen oder Deutsch, Schweizerdeutsch bzw. Englisch vorgeben.
 - Vorhandene KI-Vorlagen aus dem Backend laden, installiertes Modell mit Stärke/Hinweis wählen und Auswertungen starten/anzeigen/löschen.
-- Die drei jüngsten Aufnahmen und ein Ordnerbaum mit Anlegen, Umbenennen, Verschieben und Löschen (nur leere Ordner, mit Rückfrage) auf der Startseite.
+- Die drei jüngsten Aufnahmen und eine nach Ordnern gruppierte Gesprächsliste (auf-/zuklappbar, filterbar) auf der Startseite; Ordner lassen sich verwalten und nur leere nach Rückfrage löschen.
 - Fehlgeschlagene Transkriptionen erneut verarbeiten.
 - Native Tab-Navigation für Gespräche, Chat und Einstellungen; Aufnahme als eigener Dialog.
 - [Gespräche suchen und ordnen](docs/FEATURES.md) mit Ordnern, Mehrfachauswahl, Tags, Favoriten, Status und Zeitraum.
 - Suche nach Text oder Sprecher im Transkript. Im Chat lassen sich Aufnahmen im Kontextbaum auswählen, Belege direkt aufklappen und zitierte Transkriptstellen öffnen.
 - Mikrofonpegel aus der tatsächlichen Aufnahme und lokale Audiovorschau mit Wiedergabe und Positionsregler.
-- Lesbare Auswertungen, native Vorlagenauswahl und Teilen über den Systemdialog.
+- Lesbare Auswertungen, native Vorlagenauswahl und Teilen einzelner Auswertungen über den Systemdialog (E-Mail, WhatsApp und weitere Apps).
 - Systemabhängiger oder fester Hell-/Dunkelmodus, skalierbare Schrift und reduzierte Animationen bei entsprechender Geräteeinstellung.
 
 Dies ist eine erste Entwicklungsbasis. Die Bundles und native Konfiguration wurden geprüft;

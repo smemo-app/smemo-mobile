@@ -4,7 +4,6 @@ import { router, useFocusEffect } from 'expo-router';
 import Animated, { Easing, FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { Button, Chip, FavoriteButton, contentStyle, EmptyState, ErrorNotice, IconButton, Loading, Segmented } from '@/components/ui';
 import { Icon } from '@/components/icon';
-import { FolderTree } from '@/components/folder-tree';
 import { LibrarySearch } from '@/components/library-search';
 import { RecordingAction } from '@/components/recording-action';
 import { StatusBadge } from '@/components/status-badge';
@@ -14,9 +13,11 @@ import { useSettings } from '@/lib/settings';
 import { activeStatuses, errorMessage, type Folder, type Session } from '@/lib/types';
 import { durationLabel, shortDate } from '@/lib/presentation';
 import { availableTags, clearFilters, hasFilters, matchesMetadata } from '@/lib/list-filters';
-import { folderPaths, matchesPeriod, matchesSessionSearch } from '@/lib/folders';
+import { descendantIds, folderPaths, folderRows, matchesPeriod, matchesSessionSearch, type FolderListRow } from '@/lib/folders';
 import { allSessions, periodLabel, useLibrary } from '@/lib/library';
 import { motion, radius, size, space, type, usePalette } from '@/theme';
+
+type LibraryRow = { kind: 'all' } | FolderListRow<Session>;
 
 export default function HomeScreen() {
   const c = usePalette();
@@ -32,10 +33,15 @@ export default function HomeScreen() {
   const [refresh, setRefresh] = useState(0);
   const [filters, setFilters] = useState(clearFilters);
   const [pending, setPending] = useState<string[]>([]);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const { query, favorites, tag } = filters;
   const filtered = hasFilters(filters) || !!scope.folder || scope.period !== 'all';
   const tags = useMemo(() => availableTags(sessions || []), [sessions]);
   const paths = useMemo(() => folderPaths(folders), [folders]);
+  const knownFolders = useMemo(() => new Set(folders.map(folder => folder.id)), [folders]);
+  // Ein ausgewählter Ordner schließt seine Unterordner mit ein.
+  const folderScope = useMemo(() => scope.folder && scope.folder !== 'root'
+    ? descendantIds(folders, scope.folder) : null, [folders, scope.folder]);
   const reset = () => { Keyboard.dismiss(); setFilters(clearFilters); setScope(allSessions); };
   const selecting = selection !== null;
 
@@ -97,19 +103,18 @@ export default function HomeScreen() {
     });
   }
 
-  const reload = () => setRefresh(n => n + 1);
-  async function createFolder(name: string, parentId: string | null) { await api.createFolder({ name, parent_id: parentId }); reload(); }
-  async function renameFolder(id: string, name: string) { await api.updateFolder(id, { name }); reload(); }
-  async function moveFolder(id: string, parentId: string | null) { await api.updateFolder(id, { move: true, parent_id: parentId }); reload(); }
-  async function deleteFolder(id: string) { await api.deleteFolder(id); reload(); }
-
   const visible = useMemo(() => {
     const now = new Date();
-    return (sessions || []).filter(item => matchesMetadata(item, filters, activeStatuses)
-      && (!scope.folder || scope.folder === (item.folder_id || 'root'))
-      && matchesPeriod(item.created_at, scope.period, now)
-      && matchesSessionSearch(item, filters.query, paths));
-  }, [sessions, filters, paths, scope]);
+    return (sessions || []).filter(item => {
+      const folderId = item.folder_id && knownFolders.has(item.folder_id) ? item.folder_id : 'root';
+      const inScope = !scope.folder
+        || (scope.folder === 'root' ? folderId === 'root' : !!folderScope?.has(folderId));
+      return inScope
+        && matchesMetadata(item, filters, activeStatuses)
+        && matchesPeriod(item.created_at, scope.period, now)
+        && matchesSessionSearch(item, filters.query, paths);
+    });
+  }, [sessions, filters, paths, scope, knownFolders, folderScope]);
   // Schnellzugriff: die 3 neuesten Gespräche – unabhängig von Ordner und
   // Zeitraum, damit ein Gespräch auch beim Stöbern in einem Ordner sofort
   // zu finden ist. Suche/Tag/Favoriten wirken wie auf der Web-Übersicht.
@@ -119,6 +124,26 @@ export default function HomeScreen() {
     .slice()
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
     .slice(0, 3), [sessions, filters, paths]);
+  // Die Liste selbst zeigt die Ordnerstruktur: Ordner als Überschriften,
+  // Gespräche eingerückt darunter. Beim Suchen sind alle Zweige offen.
+  const rows = useMemo<LibraryRow[]>(() => {
+    if (!visible.length) return [];
+    const grouped = folderRows(visible, folders, {
+      collapsed: selecting || filtered ? new Set<string>() : collapsed,
+      showEmpty: !filtered,
+    });
+    // „Alle Gespräche“ nur beim Stöbern oder als Weg zurück aus einem Ordner.
+    return selecting || (filtered && !scope.folder) ? grouped : [{ kind: 'all' }, ...grouped];
+  }, [visible, folders, collapsed, filtered, selecting, scope.folder]);
+
+  function toggleCollapsed(id: string) {
+    setCollapsed(current => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
   const total = (sessions || []).reduce((sum, s) => sum + s.duration_ms, 0);
   const noun = sessions?.length === 1 ? t('home.nounOne') : t('home.nounMany');
   const countLabel = sessions && (filtered
@@ -130,7 +155,9 @@ export default function HomeScreen() {
 
   return <View style={{ flex: 1, backgroundColor: c.bg }}>
     <FlatList style={{ flex: 1 }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      data={visible} keyExtractor={item => item.id} testID="meeting-list" contentContainerStyle={[contentStyle, { gap: 0, paddingTop: space.xs, paddingBottom: space.xxl }]}
+      data={rows} testID="meeting-list" contentContainerStyle={[contentStyle, { gap: 0, paddingTop: space.xs, paddingBottom: space.xxl }]}
+      keyExtractor={item => item.kind === 'all' ? 'row-all' : item.kind === 'folder' ? 'row-folder-' + item.folder.id
+        : item.kind === 'unfiled' ? 'row-unfiled' : 'row-session-' + item.item.id}
       refreshControl={<RefreshControl refreshing={refreshing && configured} onRefresh={() => { setRefreshing(true); setRefresh(n => n + 1); }} tintColor={c.accent} colors={[c.accent]} />}
       ListHeaderComponent={<View style={{ gap: space.xs }}>
         {!selecting && <RecordingAction connected={configured} onPress={() => router.push(configured ? '/record' : '/settings/server')} />}
@@ -188,21 +215,6 @@ export default function HomeScreen() {
             </Pressable>)}
           </ScrollView>
         </View>}
-        {configured && !selecting && <View style={{ gap: space.xs, paddingTop: space.xs }}>
-          <Text accessibilityRole="header" style={[type.subhead, { color: c.muted }]}>{t('home.folders')}</Text>
-          <Pressable testID="tree-all" accessibilityRole="button" accessibilityState={{ selected: !scope.folder }}
-            onPress={() => setScope({ ...scope, folder: '' })}
-            style={({ pressed }) => ({ minHeight: size.touch, flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.xs,
-              borderRadius: radius.md, backgroundColor: !scope.folder ? c.tint : pressed ? c.inset : 'transparent' })}>
-            <View style={{ width: size.smallIcon + space.xs }} />
-            <Icon name="wave" size={size.smallIcon} color={!scope.folder ? c.accent : c.muted} />
-            <Text style={[type.body, { color: c.text, flex: 1, fontWeight: !scope.folder ? '700' : '400' }]}>{t('home.folderAll')}</Text>
-            {!scope.folder && <Icon name="check" size={size.smallIcon} color={c.accent} />}
-          </Pressable>
-          <FolderTree folders={folders} sessions={sessions || []} selected={scope.folder}
-            onSelect={id => setScope({ ...scope, folder: id })}
-            onCreate={createFolder} onRename={renameFolder} onMove={moveFolder} onDelete={deleteFolder} />
-        </View>}
       </View>}
       ListEmptyComponent={!configured ? <EmptyState title={t('home.emptyTitle')} message={t('home.emptyMessage')} icon="shield" />
         : sessions === null ? (error ? undefined : <Loading label={t('common.loading')} />)
@@ -211,39 +223,85 @@ export default function HomeScreen() {
           </EmptyState>
         : <EmptyState title={t('home.noneTitle')} message={t('home.noneMessage')} />}
       renderItem={({ item }) => {
-        const selected = !!selection?.includes(item.id);
-        const disabled = selection?.length === 500 && !selected;
-        const path = item.folder_id && paths.get(item.folder_id);
-        const ready = item.status === 'done' || item.status === 'completed';
-        return <View style={{ flexDirection: 'row', alignItems: 'center', borderBottomWidth: 0.5, borderColor: c.line }}>
-          <Pressable onPress={() => selecting ? toggleSelection(item.id) : router.push({ pathname: '/session/[id]', params: { id: item.id } })}
-            disabled={disabled} onLongPress={selecting ? undefined : () => { Keyboard.dismiss(); toggleSelection(item.id); }}
-            accessibilityRole={selecting ? 'checkbox' : 'button'} accessibilityState={selecting ? { checked: selected, disabled } : undefined}
-            accessibilityLabel={[item.title, shortDate(item.created_at, language), durationLabel(item.duration_ms, language), statusLabel(language, item.status), path].filter(Boolean).join(', ')}
-            testID={'meeting-' + item.id}
-            style={({ pressed }) => ({ flex: 1, paddingVertical: space.sm, minHeight: space.section, flexDirection: 'row', alignItems: 'center', gap: space.sm, opacity: disabled ? 0.45 : 1, backgroundColor: pressed ? c.inset : 'transparent' })}>
-            {selecting ? <Icon name={selected ? 'select' : 'circle'} color={selected ? c.accent : c.muted} size={size.largeIcon} />
-              : <View style={{ width: space.huge, height: space.huge, borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: ready ? c.audioTint : c.tint, justifyContent: 'center', alignItems: 'center' }}>
-                <Icon name={ready ? 'wave' : item.status === 'failed' ? 'alert' : 'clock'} color={ready ? c.audio : c.accent} />
-              </View>}
-            <View style={{ flex: 1, gap: space.xxs }}>
-              <Text numberOfLines={2} style={[type.headline, { color: c.text }]}>{item.title}</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs }}>
-                <Text style={[type.caption, { color: c.muted }]}>{shortDate(item.created_at, language)} · {durationLabel(item.duration_ms, language)}</Text>
-                {!ready && <StatusBadge status={item.status} />}
-              </View>
-              {!!path && <View style={{ flexDirection: 'row', gap: space.xxs, alignItems: 'center' }}>
-                <Icon name="folder" color={c.audio} size={size.smallIcon} />
-                <Text style={[type.caption, { color: c.audio, flex: 1 }]}>{path}</Text>
-              </View>}
-              {!!item.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }}>
-                {item.tags.map(tag => <Chip key={tag.id} label={tag.label} />)}
-              </View>}
+        if (item.kind === 'all') {
+          const active = !scope.folder;
+          return <Pressable testID="tree-all" accessibilityRole="button" accessibilityState={{ selected: active }}
+            onPress={() => setScope({ ...scope, folder: '' })}
+            style={({ pressed }) => ({ minHeight: size.touch, flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.xs,
+              borderRadius: radius.md, backgroundColor: active ? c.tint : pressed ? c.inset : 'transparent' })}>
+            <View style={{ width: size.smallIcon + space.xs }} />
+            <Icon name="wave" size={size.smallIcon} color={active ? c.accent : c.muted} />
+            <Text style={[type.body, { color: c.text, flex: 1, fontWeight: active ? '700' : '400' }]}>{t('home.folderAll')}</Text>
+            {active && <Icon name="check" size={size.smallIcon} color={c.accent} />}
+          </Pressable>;
+        }
+
+        if (item.kind === 'folder' || item.kind === 'unfiled') {
+          const id = item.kind === 'folder' ? item.folder.id : 'root';
+          const name = item.kind === 'folder' ? item.folder.name : t('home.folderUnfiled');
+          const active = scope.folder === id;
+          const closed = !selecting && !filtered && collapsed.has(id);
+          const expandable = item.kind === 'folder' ? item.expandable : item.count > 0;
+          return <View style={{ paddingStart: item.depth * space.md }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: radius.md, backgroundColor: active ? c.tint : 'transparent' }}>
+              {expandable && !selecting
+                ? <Pressable accessibilityRole="button" testID={'tree-toggle-' + id}
+                  accessibilityLabel={closed ? t('folders.expand', { name }) : t('folders.collapse', { name })}
+                  onPress={() => toggleCollapsed(id)}
+                  style={{ width: size.smallIcon + space.xs, minHeight: size.touch, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name={closed ? 'chevron' : 'chevronDown'} size={size.smallIcon} color={c.muted} />
+                </Pressable>
+                : <View style={{ width: size.smallIcon + space.xs }} />}
+              <Pressable disabled={selecting} testID={'tree-' + id} accessibilityRole="button" accessibilityState={{ selected: active }}
+                accessibilityLabel={[item.kind === 'folder' ? (paths.get(id) || name) : name,
+                  item.count ? t('folders.recordings', { count: item.count }) : ''].filter(Boolean).join(', ')}
+                onPress={() => setScope({ ...scope, folder: active ? '' : id })}
+                style={({ pressed }) => ({ flex: 1, minHeight: size.touch, flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingEnd: space.xs,
+                  opacity: selecting ? 1 : pressed ? 0.6 : 1 })}>
+                <Icon name={item.kind === 'folder' ? 'folder' : 'library'} size={size.smallIcon} color={active ? c.accent : c.muted} />
+                <Text numberOfLines={1} style={[type.body, { color: c.text, flex: 1, fontWeight: active ? '700' : '400' }]}>{name}</Text>
+                {item.count > 0 && <Text style={[type.caption, { color: c.muted }]}>{t('folders.recordings', { count: item.count })}</Text>}
+                {active && <Icon name="check" size={size.smallIcon} color={c.accent} />}
+              </Pressable>
             </View>
-          </Pressable>
-          {!selecting && <FavoriteButton disabled={pending.includes(item.id)} favorite={!!item.favorite} label={t('search.favorites') + ' · ' + item.title} testID={'meeting-fav-' + item.id} onPress={() => { void toggleFavorite(item); }} />}
+          </View>;
+        }
+
+        const session = item.item;
+        const selected = !!selection?.includes(session.id);
+        const disabled = selection?.length === 500 && !selected;
+        const path = session.folder_id && paths.get(session.folder_id);
+        const ready = session.status === 'done' || session.status === 'completed';
+        return <View style={{ paddingStart: item.depth * space.md }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', borderBottomWidth: 0.5, borderColor: c.line }}>
+            <Pressable onPress={() => selecting ? toggleSelection(session.id) : router.push({ pathname: '/session/[id]', params: { id: session.id } })}
+              disabled={disabled} onLongPress={selecting ? undefined : () => { Keyboard.dismiss(); toggleSelection(session.id); }}
+              accessibilityRole={selecting ? 'checkbox' : 'button'} accessibilityState={selecting ? { checked: selected, disabled } : undefined}
+              accessibilityLabel={[session.title, shortDate(session.created_at, language), durationLabel(session.duration_ms, language), statusLabel(language, session.status), path].filter(Boolean).join(', ')}
+              testID={'meeting-' + session.id}
+              style={({ pressed }) => ({ flex: 1, paddingVertical: space.sm, minHeight: space.section, flexDirection: 'row', alignItems: 'center', gap: space.sm, opacity: disabled ? 0.45 : 1, backgroundColor: pressed ? c.inset : 'transparent' })}>
+              {selecting ? <Icon name={selected ? 'select' : 'circle'} color={selected ? c.accent : c.muted} size={size.largeIcon} />
+                : <View style={{ width: space.huge, height: space.huge, borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: ready ? c.audioTint : c.tint, justifyContent: 'center', alignItems: 'center' }}>
+                  <Icon name={ready ? 'wave' : session.status === 'failed' ? 'alert' : 'clock'} color={ready ? c.audio : c.accent} />
+                </View>}
+              <View style={{ flex: 1, gap: space.xxs }}>
+                <Text numberOfLines={2} style={[type.headline, { color: c.text }]}>{session.title}</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs }}>
+                  <Text style={[type.caption, { color: c.muted }]}>{shortDate(session.created_at, language)} · {durationLabel(session.duration_ms, language)}</Text>
+                  {!ready && <StatusBadge status={session.status} />}
+                </View>
+                {!!session.tags?.length && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xxs }}>
+                  {session.tags.map(tag => <Chip key={tag.id} label={tag.label} />)}
+                </View>}
+              </View>
+            </Pressable>
+            {!selecting && <FavoriteButton disabled={pending.includes(session.id)} favorite={!!session.favorite} label={t('search.favorites') + ' · ' + session.title} testID={'meeting-fav-' + session.id} onPress={() => { void toggleFavorite(session); }} />}
+          </View>
         </View>;
-      }} />
+      }}
+      ListFooterComponent={configured && !selecting && !!visible.length
+        ? <View style={{ paddingTop: space.md }}><Button title={t('folders.manage')} icon="folder" variant="ghost" onPress={() => router.push('/folders')} /></View>
+        : undefined} />
     {selection && <View style={[contentStyle, { gap: space.xs, paddingVertical: space.xs }]}>
       {selection.length === 500 && <Text style={[type.caption, { color: c.muted }]}>{t('home.selectionLimit')}</Text>}
       <Button title={selection.length ? t('home.moveButton', { count: selection.length }) : t('home.selectConversations')} icon="folder" disabled={!selection.length}

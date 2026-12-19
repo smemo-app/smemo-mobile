@@ -31,6 +31,11 @@ Bei zu kurzen Proben kannst du weiterhin den Namen und die Rolle eintragen.
 
 ### Gespräche ordnen
 
+Die Gesprächsliste zeigt die Ordnerstruktur: Ordner stehen als Überschriften
+über ihren Gesprächen und lassen sich am Pfeil auf- und zuklappen. Ein Tipp auf
+einen Ordner filtert die Liste samt Unterordnern, ein zweiter Tipp hebt den
+Filter wieder auf.
+
 Tippe unter **Gespräche** oben rechts auf das Ordnersymbol. Wähle einen Ordner
 oder **Ohne Ordner** und tippe auf **Gespräche anzeigen**. Über **Neuer Ordner**
 legst du eine Ablage an. Wenn schon Ordner existieren, kannst du auch einen
@@ -44,6 +49,13 @@ rücken Gespräche und Unterordner eine Ebene nach oben. Im Gespräch kannst du
 Mehrfachauswahl. Markiere die gewünschten Gespräche, tippe auf **Verschieben**
 und bestätige am Ziel mit **Hierher verschieben**. Auch hier kannst du einen
 Ordner anlegen. **Ohne Ordner** löst die Zuordnung. Die Aufnahmen bleiben erhalten.
+
+### Eine Auswertung teilen
+
+Öffne ein Gespräch und tippe bei einer fertigen Auswertung auf das
+Teilen-Symbol neben dem Papierkorb. Das Betriebssystem zeigt deine installierten
+Apps: E-Mail, WhatsApp, Nachrichten und weitere. Der geteilte Text enthält den
+Gesprächstitel, den Titel der Auswertung und den vollständigen Inhalt.
 
 ### Die Suche eingrenzen
 
