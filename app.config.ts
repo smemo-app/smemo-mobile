@@ -24,7 +24,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       backgroundColor: '#FFFFFF',
       resizeMode: 'contain',
     }],
-    ['expo-audio', { microphonePermission: 'Smemo benötigt dein Mikrofon, um Gespräche aufzunehmen.', enableBackgroundRecording: false, enableBackgroundPlayback: false }],
+    // enableBackgroundRecording lässt die Aufnahme beim Minimieren weiterlaufen
+    // und zeigt auf Android eine dauerhafte Benachrichtigung während der Aufnahme.
+    ['expo-audio', { microphonePermission: 'Smemo benötigt dein Mikrofon, um Gespräche aufzunehmen.', enableBackgroundRecording: true, enableBackgroundPlayback: false }],
     ['expo-build-properties', { android: { usesCleartextTraffic: developmentHttp } }],
     // Android vertraut Nutzer-CAs (lokale Smemo-CA) erst mit passender
     // Netzwerksicherheitskonfiguration. Details: smemo-docker/docs/TLS.md.

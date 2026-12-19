@@ -111,6 +111,11 @@ export default function SessionScreen() {
   const speakers = Array.from(new Set((detail?.segments || []).map(s => s.speaker_key || s.speaker_label || '')));
   const processing = !!detail && activeStatuses.has(detail.session.status);
   const analyzing = !!detail?.analyses.some(a => a.status === 'running');
+  // Jede fertige Auswertung lässt sich direkt an ihrer Karte teilen. Der Knopf
+  // in der Kopfzeile teilt dagegen alles auf einmal und ist nur sinnvoll, wenn
+  // es genau einen Eintrag gibt – oder beim Transkript als Ganzes.
+  const shareableAnalyses = detail?.analyses.filter(a => !!a.content).length ?? 0;
+  const showHeaderShare = tab === 'transcript' ? !!detail?.segments.length : shareableAnalyses === 1;
   async function share() {
     if (!detail) return;
     const text = tab === 'transcript' ? detail.segments.map(s => (s.speaker_label || t('session.speaker')) + ' · ' + timestamp(s.start_ms) + '\n' + s.text).join('\n\n')
@@ -200,7 +205,7 @@ export default function SessionScreen() {
     catch (e) { setError(errorMessage(e)); }
   }
   return <Screen ref={scroll} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); setRefresh(n => n + 1); }} tintColor={c.accent} colors={[c.accent]} />}>
-    <Stack.Screen options={{ headerRight: () => <IconButton label={tab === 'transcript' ? t('session.shareTranscript') : t('session.shareAnalysis')} icon="share" onPress={share} disabled={tab === 'transcript' ? !detail?.segments.length : !detail?.analyses.some(a => !!a.content)} /> }} />
+    <Stack.Screen options={{ headerRight: () => showHeaderShare ? <IconButton label={tab === 'transcript' ? t('session.shareTranscript') : t('session.shareAnalysis')} icon="share" onPress={share} /> : null }} />
     {!configured ? <EmptyState title={t('session.connectTitle')} message={t('session.connectMessage')}><Button title={t('session.connectButton')} onPress={() => router.push('/settings/server')} /></EmptyState>
       : !detail && !error ? <Loading label={t('session.loading')} /> : null}
     <ErrorNotice message={error} onRetry={() => setRefresh(n => n + 1)} />

@@ -35,7 +35,9 @@ Mit ImageMagick 7 lassen sich die mitgelieferten PNGs bei Bedarf über
   über „Ordner verwalten“ angelegt, umbenannt und verschoben; gelöscht wird nur
   nach Rückfrage und nur, wenn der Ordner keine Aufnahmen mehr enthält.
 - Jede Auswertung lässt sich direkt über ihr Teilen-Symbol weitergeben. Das
-  System-Sheet bietet E-Mail, WhatsApp und andere installierte Apps an.
+  System-Sheet bietet E-Mail, WhatsApp und andere installierte Apps an. Das
+  Teilen-Symbol in der Kopfzeile teilt nur dann alles auf einmal, wenn das
+  Gespräch genau eine Auswertung hat.
 - Im Chat wählt man den Kontext über denselben Ordnerbaum statt einer flachen Liste.
 - KI-Auswertungen lassen sich nach Rückfrage löschen. Beim Erstellen wird ein
   installiertes Modell mit Stärke- und Geschwindigkeits-Hinweis wie im Web gewählt.
@@ -55,6 +57,10 @@ Mit ImageMagick 7 lassen sich die mitgelieferten PNGs bei Bedarf über
   Das Intervall lässt sich im Tutorial und unter „Einstellungen“ auf 1–120 Minuten
   einstellen. Nach weiteren 60 Sekunden ohne Antwort stoppt die Aufnahme und
   bleibt als lokaler Entwurf erhalten. Es erfolgt kein automatischer Upload.
+- Die Aufnahme läuft weiter, wenn du die App verlässt oder das Display sperrst.
+  Auf Android zeigt während der Aufnahme eine dauerhafte Benachrichtigung, dass
+  Smemo aufnimmt; sie lässt sich nicht wegwischen und verschwindet mit dem Ende
+  der Aufnahme.
 - Eine Aufnahme lässt sich pausieren und in derselben Datei fortsetzen. Während
   einer Pause ruht der Check; beim Fortsetzen beginnt sein Intervall neu. Beginn,
   Ende, Dauer und Audioposition jeder Pause erscheinen nach dem Upload im

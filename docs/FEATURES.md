@@ -57,6 +57,10 @@ Teilen-Symbol neben dem Papierkorb. Das Betriebssystem zeigt deine installierten
 Apps: E-Mail, WhatsApp, Nachrichten und weitere. Der geteilte Text enthält den
 Gesprächstitel, den Titel der Auswertung und den vollständigen Inhalt.
 
+Gibt es mehrere Auswertungen, teilst du jede einzeln über ihr eigenes Symbol.
+Das Teilen-Symbol in der Kopfzeile teilt alles auf einmal und erscheint nur,
+wenn das Gespräch genau eine Auswertung hat – oder beim Transkript als Ganzes.
+
 ### Die Suche eingrenzen
 
 Mit „Zürich Spesen“ findest du zum Beispiel ein Gespräch mit dem Tag „Spesen“

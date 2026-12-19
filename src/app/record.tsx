@@ -1,5 +1,5 @@
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Modal, PermissionsAndroid, Pressable, ScrollView, Text, View } from 'react-native';
 import { router, usePreventRemove } from 'expo-router';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
@@ -198,12 +198,6 @@ export default function RecordScreen() {
       operating.current = false; setBusy(false);
     }
   }, [recorder, preserve, finalizePause, t]);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', next => {
-      if (next !== 'active' && sessionActive.current) void stop();
-    });
-    return () => subscription.remove();
-  }, [recorder, stop]);
 
   useEffect(() => {
     if (!capturing) return;
@@ -267,7 +261,17 @@ export default function RecordScreen() {
     try {
       const permission = await AudioModule.requestRecordingPermissionsAsync();
       if (!permission.granted) throw new Error(t('record.needMic'));
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      // Ab Android 13 erscheint die Aufnahme-Benachrichtigung nur im
+      // Benachrichtigungsbereich, wenn diese Berechtigung erteilt ist. Ohne sie
+      // läuft die Aufnahme trotzdem weiter (Benachrichtigung nur im Task-Manager).
+      if (process.env.EXPO_OS === 'android') {
+        try { await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS); }
+        catch { /* Die Benachrichtigung ist optional; die Aufnahme läuft weiter. */ }
+      }
+      // allowsBackgroundRecording hält die Aufnahme am Laufen, wenn die App in
+      // den Hintergrund wandert. Auf Android zeigt der Foreground-Service dabei
+      // eine dauerhafte Benachrichtigung, die sich nicht wegwischen lässt.
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, allowsBackgroundRecording: true });
       await recorder.prepareToRecordAsync();
       if (AppState.currentState !== 'active') throw new Error(t('record.needForeground'));
       setLevels(emptyLevels());
