@@ -91,7 +91,7 @@ export default function SessionScreen() {
   const [languageDraft, setLanguageDraft] = useState<string | null>(null);
   const [languageModeDraft, setLanguageModeDraft] = useState<LanguageMode | null>(null);
   const [speakerDraft, setSpeakerDraft] = useState<number | null>(null);
-  const [pending, setPending] = useState<'' | 'reprocess' | 'rediarize' | 'variant'>('');
+  const [pending, setPending] = useState<'' | 'reprocess' | 'variant'>('');
   useFocusEffect(useCallback(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -136,8 +136,6 @@ export default function SessionScreen() {
   const reprocessChanged = !!detail && (languageValue !== (detail.session.processed_language ?? '') ||
     languageModeValue !== processedMode ||
     speakerValue !== (detail.session.processed_speaker_count ?? 0));
-  // Wort-genau wird nur vorgeschlagen, wenn bisher schnell gerechnet wurde.
-  const wordSuggested = detail?.session.speaker_mode === 'fast' && !hasWord;
   // Jede fertige Auswertung lässt sich direkt an ihrer Karte teilen. Der Knopf
   // in der Kopfzeile teilt dagegen alles auf einmal und ist nur sinnvoll, wenn
   // es genau einen Eintrag gibt – oder beim Transkript als Ganzes.
@@ -230,16 +228,6 @@ export default function SessionScreen() {
     setPending('reprocess');
     try {
       const updated = await api.reprocess(detail.session.id, { language: languageValue, speakers: speakerValue, language_mode: languageModeValue });
-      setDetail(updated);
-      setRefresh(n => n + 1);
-    } catch (e) { setError(errorMessage(e)); }
-    finally { setPending(''); }
-  }
-  async function runRediarize(wordAlignment: boolean) {
-    if (!detail) return;
-    setPending('rediarize');
-    try {
-      const updated = await api.rediarize(detail.session.id, { speakers: speakerValue, word_alignment: wordAlignment });
       setDetail(updated);
       setRefresh(n => n + 1);
     } catch (e) { setError(errorMessage(e)); }
@@ -348,15 +336,8 @@ export default function SessionScreen() {
             onPress={() => { void runReprocess(); }} testID="session-reprocess" />
           <Text style={[type.caption, { color: c.muted }]}>{reprocessChanged ? t('session.reprocessReady') : t('session.reprocessHint')}</Text>
         </View>
-        <View style={{ gap: space.xs }}>
-          <Button title={wordSuggested ? t('session.rediarizeWord') : t('session.rediarize')} variant="secondary" icon="wave"
-            busy={pending === 'rediarize'} disabled={pending !== ''} onPress={() => { void runRediarize(wordSuggested); }} testID="session-rediarize" />
-          <Text style={[type.caption, { color: c.muted }]}>{wordSuggested ? t('session.rediarizeWordHint') : t('session.rediarizeHint')}</Text>
-        </View>
-        <Button title={t('wizard.title')} icon="person" variant="secondary" disabled={!detail.clusters?.length || pending !== ''}
-          onPress={() => setWizardOpen(true)} testID="session-voice-wizard" />
       </View>}
-      {!!detail.clusters?.length && !processing && <SpeakerAssignments key={id} detail={detail} onSaved={updated => {
+      {!!detail.clusters?.length && !processing && <SpeakerAssignments key={id} detail={detail} onOpenWizard={() => setWizardOpen(true)} onSaved={updated => {
         setDetail(updated);
         setRefresh(value => value + 1);
       }} />}

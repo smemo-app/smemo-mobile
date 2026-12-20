@@ -264,11 +264,6 @@ export function createApi(connection: Connection) {
       request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/reprocess`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       }),
-    // Sprecher neu berechnen – ohne STT. word_alignment erzwingt einmalig die wort-genaue Variante.
-    rediarize: (id: string, payload: { speakers?: number; word_alignment?: boolean } = {}) =>
-      request<SessionDetail>(`/sessions/${encodeURIComponent(id)}/rediarize`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-      }),
     upload: async (file: AudioFile, title: string, language: string, languageMode: LanguageMode = 'single') => {
       const { File } = await import('expo-file-system');
       const form = new FormData();

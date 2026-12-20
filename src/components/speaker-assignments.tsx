@@ -11,7 +11,7 @@ import { Button, Chip, ErrorNotice, Input } from './ui';
 
 type OnSaved = (detail: SessionDetail) => void;
 
-export function SpeakerAssignments({ detail, onSaved }: { detail: SessionDetail; onSaved: OnSaved }) {
+export function SpeakerAssignments({ detail, onSaved, onOpenWizard }: { detail: SessionDetail; onSaved: OnSaved; onOpenWizard: () => void }) {
   const c = usePalette();
   const { t } = useSettings();
   const [expanded, setExpanded] = useState(false);
@@ -42,23 +42,28 @@ export function SpeakerAssignments({ detail, onSaved }: { detail: SessionDetail;
           setSaved({ id: current.id, ...feedback });
           onSaved(updated);
         }} />
-    </View> : expanded && Array.from(voices.values(), (cluster, index) => {
-      const status = cluster.profile_id ? t('speakers.profileLinked') : cluster.suggested_profile_id ? t('speakers.checkSuggestion') : '';
-      const feedback = saved?.id === cluster.id ? saved : undefined;
-      return <Pressable key={cluster.id} testID={'speaker-edit-' + index} accessibilityRole="button"
-        accessibilityLabel={[t('speakers.voice', { index: index + 1 }), cluster.label, cluster.role, feedback ? t(feedback.text) : status, t('speakers.edit')].filter(Boolean).join(', ')}
-        onPress={() => { setSaved(undefined); setEditing(cluster.id); }}
-        style={({ pressed }) => ({ minHeight: size.touch, flexDirection: 'row', gap: space.xs, alignItems: 'center',
-          paddingVertical: space.sm, borderTopWidth: 0.5, borderColor: c.line, opacity: pressed ? 0.65 : 1 })}>
-        <View style={{ flex: 1 }}>
-          <Text style={[type.headline, { color: c.text }]}>{cluster.label}</Text>
-          {!!cluster.role && <Text style={[type.subhead, { color: c.muted }]}>{cluster.role}</Text>}
-          {feedback ? <Text accessibilityLiveRegion="polite" style={[type.caption, { color: feedback.warning ? c.danger : c.success }]}>{t(feedback.text)}</Text>
-            : !!status && <Text style={[type.caption, { color: cluster.profile_id ? c.muted : c.accent }]}>{status}</Text>}
-        </View>
-        <Icon name="chevron" size={size.smallIcon} color={c.muted} />
-      </Pressable>;
-    })}
+    </View> : expanded && <>
+      {Array.from(voices.values(), (cluster, index) => {
+        const status = cluster.profile_id ? t('speakers.profileLinked') : cluster.suggested_profile_id ? t('speakers.checkSuggestion') : '';
+        const feedback = saved?.id === cluster.id ? saved : undefined;
+        return <Pressable key={cluster.id} testID={'speaker-edit-' + index} accessibilityRole="button"
+          accessibilityLabel={[t('speakers.voice', { index: index + 1 }), cluster.label, cluster.role, feedback ? t(feedback.text) : status, t('speakers.edit')].filter(Boolean).join(', ')}
+          onPress={() => { setSaved(undefined); setEditing(cluster.id); }}
+          style={({ pressed }) => ({ minHeight: size.touch, flexDirection: 'row', gap: space.xs, alignItems: 'center',
+            paddingVertical: space.sm, borderTopWidth: 0.5, borderColor: c.line, opacity: pressed ? 0.65 : 1 })}>
+          <View style={{ flex: 1 }}>
+            <Text style={[type.headline, { color: c.text }]}>{cluster.label}</Text>
+            {!!cluster.role && <Text style={[type.subhead, { color: c.muted }]}>{cluster.role}</Text>}
+            {feedback ? <Text accessibilityLiveRegion="polite" style={[type.caption, { color: feedback.warning ? c.danger : c.success }]}>{t(feedback.text)}</Text>
+              : !!status && <Text style={[type.caption, { color: cluster.profile_id ? c.muted : c.accent }]}>{status}</Text>}
+          </View>
+          <Icon name="chevron" size={size.smallIcon} color={c.muted} />
+        </Pressable>;
+      })}
+      <View style={{ paddingTop: space.md }}>
+        <Button title={t('wizard.title')} icon="person" variant="secondary" onPress={onOpenWizard} testID="speaker-voice-wizard" />
+      </View>
+    </>}
   </View>;
 }
 
