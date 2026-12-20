@@ -1,7 +1,7 @@
 import { Host, Switch } from '@expo/ui';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { rememberBlockedReason, speakerFeedback } from '@/lib/speaker-profile';
+import { activeVoices, rememberBlockedReason, speakerFeedback } from '@/lib/speaker-profile';
 import { useApi } from '@/lib/connection';
 import { useSettings } from '@/lib/settings';
 import { errorMessage, timestamp, type SessionDetail, type SpeakerCluster, type VoiceProfile } from '@/lib/types';
@@ -18,11 +18,9 @@ export function SpeakerAssignments({ detail, onSaved, onOpenWizard }: { detail: 
   const [editing, setEditing] = useState<string | null>(null);
   const [saved, setSaved] = useState<ReturnType<typeof speakerFeedback> & { id: string }>();
   // The server updates all tracks sharing a cluster key in a single PATCH.
-  const voices = new Map<string, SpeakerCluster>();
-  for (const cluster of detail.clusters ?? []) {
-    if (!voices.has(cluster.cluster_key)) voices.set(cluster.cluster_key, cluster);
-  }
-  const current = Array.from(voices.values()).find(item => item.id === editing);
+  // Verwaiste Stimmen (nach dem Umhängen im Transkript) listen wir nicht.
+  const voices = activeVoices(detail);
+  const current = voices.find(item => item.id === editing);
   const example = current && detail.segments.find(segment => segment.speaker_key === current.cluster_key);
   return <View style={{ backgroundColor: c.surface, borderRadius: radius.lg, paddingHorizontal: space.md }}>
     <Pressable testID="speaker-assignments" accessibilityRole="button" accessibilityLabel={t('speakers.title')}
@@ -43,7 +41,7 @@ export function SpeakerAssignments({ detail, onSaved, onOpenWizard }: { detail: 
           onSaved(updated);
         }} />
     </View> : expanded && <>
-      {Array.from(voices.values(), (cluster, index) => {
+      {voices.map((cluster, index) => {
         const status = cluster.profile_id ? t('speakers.profileLinked') : cluster.suggested_profile_id ? t('speakers.checkSuggestion') : '';
         const feedback = saved?.id === cluster.id ? saved : undefined;
         return <Pressable key={cluster.id} testID={'speaker-edit-' + index} accessibilityRole="button"

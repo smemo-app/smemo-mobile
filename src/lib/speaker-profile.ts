@@ -1,4 +1,4 @@
-import type { SpeakerCluster } from './types';
+import type { SessionDetail, SpeakerCluster } from './types';
 
 // Die Rückgabetexte sind Übersetzungsschlüssel; die Oberfläche übersetzt sie.
 export function rememberBlockedReason(cluster: SpeakerCluster, name: string) {
@@ -10,6 +10,25 @@ export function rememberBlockedReason(cluster: SpeakerCluster, name: string) {
     return 'speakers.blockedName';
   }
   return '';
+}
+
+// Im Transkript lassen sich Abschnitte anderen Stimmen zuordnen. Wird eine
+// erkannte Stimme dabei vollständig umgehängt, bleibt ihre Cluster-Zeile ohne
+// Abschnitt zurück. Solche verwaisten Stimmen zeigen dieselbe Person erneut,
+// deshalb listen „Stimmen erkennen“ und das Sprecher-Panel nur Stimmen, denen
+// im aktuellen Transkript noch ein Abschnitt gehört. Der Server führt mehrere
+// Cluster-Zeilen (eine je Spur) über denselben ``cluster_key``; hier zählt pro
+// Person der erste Eintrag.
+export function activeVoices(detail: Pick<SessionDetail, 'clusters' | 'segments'>): SpeakerCluster[] {
+  const spoken = new Set(
+    (detail.segments ?? []).map(segment => segment.speaker_key).filter((key): key is string => !!key),
+  );
+  const voices = new Map<string, SpeakerCluster>();
+  for (const cluster of detail.clusters ?? []) {
+    if (spoken.size && !spoken.has(cluster.cluster_key)) continue;
+    if (!voices.has(cluster.cluster_key)) voices.set(cluster.cluster_key, cluster);
+  }
+  return Array.from(voices.values());
 }
 
 export function speakerFeedback(remember: boolean, selected: string | null, returned?: SpeakerCluster) {

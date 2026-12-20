@@ -2,7 +2,7 @@ import { Host, Switch } from '@expo/ui';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
-import { rememberBlockedReason } from '@/lib/speaker-profile';
+import { activeVoices, rememberBlockedReason } from '@/lib/speaker-profile';
 import { useApi } from '@/lib/connection';
 import { useSettings } from '@/lib/settings';
 import { errorMessage, timestamp, type SessionDetail, type SpeakerCluster, type VoiceProfile } from '@/lib/types';
@@ -23,15 +23,9 @@ export function VoiceWizard({ detail, onSaved, onClose }: {
   const c = usePalette();
   const { t } = useSettings();
   const api = useApi();
-  // Mehrere Zeilen pro Cluster-Schlüssel – wie in der bestehenden Sprecher-UI
-  // zählt pro Person nur der erste Eintrag.
-  const voices = useMemo(() => {
-    const seen = new Map<string, SpeakerCluster>();
-    for (const cluster of detail.clusters ?? []) {
-      if (!seen.has(cluster.cluster_key)) seen.set(cluster.cluster_key, cluster);
-    }
-    return Array.from(seen.values());
-  }, [detail.clusters]);
+  // Nur Stimmen mit eigenen Abschnitten: verwaiste Cluster (nach dem Umhängen
+  // im Transkript) würden dieselbe Person erneut zeigen.
+  const voices = useMemo(() => activeVoices(detail), [detail]);
 
   const [index, setIndex] = useState(0);
   const [summary, setSummary] = useState(false);
